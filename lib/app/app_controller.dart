@@ -1,0 +1,252 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/errors/app_exception.dart';
+import '../core/storage/instagram_session_storage.dart';
+import '../core/storage/instagram_snapshot_storage.dart';
+import '../core/utils/platform_support.dart';
+import '../features/instagram/instagram_client.dart';
+import '../features/instagram/instagram_models.dart';
+import '../features/instagram/instagram_sync_service.dart';
+import '../features/relationships/relationship_models.dart';
+import '../features/relationships/relationship_utils.dart';
+
+class AppController extends ChangeNotifier {
+  AppController({
+    required InstagramSessionStore sessionStorage,
+    required InstagramSnapshotStore snapshotStorage,
+    required InstagramClient instagramClient,
+    InstagramSyncService? syncService,
+  })  : _sessionStorage = sessionStorage,
+        _snapshotStorage = snapshotStorage,
+        _instagramClient = instagramClient,
+        _syncService =
+            syncService ?? InstagramSyncService(instagramClient: instagramClient);
+
+  final InstagramSessionStore _sessionStorage;
+  final InstagramSnapshotStore _snapshotStorage;
+  final InstagramClient _instagramClient;
+  final InstagramSyncService _syncService;
+
+  bool _isInitialized = false;
+  bool _isAuthenticating = false;
+  bool _isSyncing = false;
+  String? _syncProgressMessage;
+  InstagramSession? _session;
+  InstagramRelationshipSnapshot? _snapshot;
+  InstagramSessionStatus _sessionStatus = InstagramSessionStatus.unknown;
+  AppException? _authError;
+  AppException? _syncError;
+
+  bool get isInitialized => _isInitialized;
+  bool get isSupportedPlatform => PlatformSupport.isMobile;
+  bool get isAuthenticating => _isAuthenticating;
+  bool get isSyncing => _isSyncing;
+  String? get syncProgressMessage => _syncProgressMessage;
+  InstagramSession? get session => _session;
+  InstagramRelationshipSnapshot? get snapshot => _snapshot;
+  InstagramSessionStatus get sessionStatus => _sessionStatus;
+  AppException? get authError => _authError;
+  AppException? get syncError => _syncError;
+  bool get isSignedIn => _session != null;
+  bool get showSessionExpiredWarning =>
+      _sessionStatus == InstagramSessionStatus.expired;
+  String? get accountUsername => _session?.username ?? _snapshot?.username;
+  String? get accountProfilePictureUrl => _session?.profilePictureUrl;
+  RelationshipReport? get relationshipReport =>
+      _snapshot == null ? null : buildRelationshipReport(_snapshot!);
+
+  String get sessionStatusLabel {
+    switch (_sessionStatus) {
+      case InstagramSessionStatus.unknown:
+        return _session == null ? 'Missing' : 'Stored locally';
+      case InstagramSessionStatus.missing:
+        return 'Missing';
+      case InstagramSessionStatus.valid:
+        return 'Valid';
+      case InstagramSessionStatus.expired:
+        return 'Expired';
+    }
+  }
+
+  Future<void> initialize() async {
+    if (!isSupportedPlatform) {
+      _isInitialized = true;
+      _sessionStatus = InstagramSessionStatus.missing;
+      notifyListeners();
+      return;
+    }
+
+    try {
+      _session = await _sessionStorage.readSession();
+      _snapshot = await _snapshotStorage.readSnapshot();
+      _sessionStatus =
+          _session == null ? InstagramSessionStatus.missing : InstagramSessionStatus.unknown;
+    } catch (error) {
+      _authError = _normalizeError(error);
+      _sessionStatus = InstagramSessionStatus.missing;
+    } finally {
+      _isInitialized = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> reloadLocalState() async {
+    if (!isSupportedPlatform) {
+      return;
+    }
+
+    try {
+      _session = await _sessionStorage.readSession();
+      _snapshot = await _snapshotStorage.readSnapshot();
+      if (_session == null) {
+        _sessionStatus = InstagramSessionStatus.missing;
+      } else if (_sessionStatus == InstagramSessionStatus.missing) {
+        _sessionStatus = InstagramSessionStatus.unknown;
+      }
+    } catch (error) {
+      _syncError = _normalizeError(error);
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> completeLogin(InstagramSession session) async {
+    _isAuthenticating = true;
+    _authError = null;
+    notifyListeners();
+
+    try {
+      await _sessionStorage.saveSession(session);
+      final validation = await _instagramClient.validateSession();
+      if (!validation.isValid || validation.session == null) {
+        throw const AppException(
+          AppExceptionType.sessionExpired,
+          'Instagram login did not produce a valid session.',
+        );
+      }
+
+      _session = validation.session;
+      _sessionStatus = InstagramSessionStatus.valid;
+      await _sessionStorage.saveSession(_session!);
+    } catch (error) {
+      await _sessionStorage.clearSession();
+      _session = null;
+      final appError = _normalizeError(error);
+      _authError = appError;
+      _sessionStatus = appError.type == AppExceptionType.sessionExpired
+          ? InstagramSessionStatus.expired
+          : InstagramSessionStatus.missing;
+    } finally {
+      _isAuthenticating = false;
+      notifyListeners();
+    }
+  }
+
+  void registerLoginIssue(AppException error) {
+    _authError = error;
+    notifyListeners();
+  }
+
+  void clearAuthError() {
+    if (_authError == null) {
+      return;
+    }
+
+    _authError = null;
+    notifyListeners();
+  }
+
+  Future<void> syncNow() async {
+    if (_isSyncing) {
+      return;
+    }
+
+    _isSyncing = true;
+    _syncError = null;
+    _syncProgressMessage = 'Preparing sync';
+    notifyListeners();
+
+    try {
+      final snapshot = await _syncService.sync(
+        onProgress: (message) {
+          _syncProgressMessage = message;
+          notifyListeners();
+        },
+      );
+      await _snapshotStorage.saveSnapshot(snapshot);
+      _snapshot = snapshot;
+      _session = await _sessionStorage.readSession();
+      _sessionStatus = InstagramSessionStatus.valid;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      _syncError = appError;
+      if (appError.type == AppExceptionType.sessionExpired ||
+          appError.type == AppExceptionType.unauthorized ||
+          appError.type == AppExceptionType.forbidden) {
+        _sessionStatus = InstagramSessionStatus.expired;
+      }
+    } finally {
+      _isSyncing = false;
+      _syncProgressMessage = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> clearCachedFollowerData() async {
+    try {
+      await _snapshotStorage.clearSnapshot();
+      _snapshot = null;
+      _syncError = null;
+    } catch (error) {
+      _syncError = _normalizeError(error);
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteLocalSession() async {
+    try {
+      await _sessionStorage.clearSession();
+      _session = null;
+      _sessionStatus = InstagramSessionStatus.missing;
+      _authError = null;
+    } catch (error) {
+      _authError = _normalizeError(error);
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> disconnectInstagram() async {
+    try {
+      await _sessionStorage.clearSession();
+      await _snapshotStorage.clearSnapshot();
+      _session = null;
+      _snapshot = null;
+      _sessionStatus = InstagramSessionStatus.missing;
+      _authError = null;
+      _syncError = null;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      _authError = appError;
+      _syncError = appError;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteAllLocalData() async {
+    await disconnectInstagram();
+  }
+
+  AppException _normalizeError(Object error) {
+    if (error is AppException) {
+      return error;
+    }
+
+    return AppException(
+      AppExceptionType.unknown,
+      error.toString(),
+    );
+  }
+}

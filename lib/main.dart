@@ -1,20 +1,28 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+
+import 'app/app_controller.dart';
+import 'app/follower_reports_app.dart';
+import 'core/storage/instagram_session_storage.dart';
+import 'core/storage/instagram_snapshot_storage.dart';
+import 'features/instagram/instagram_client.dart';
 
 void main() {
-  runApp(const MainApp());
-}
+  WidgetsFlutterBinding.ensureInitialized();
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+  final sessionStorage = InstagramSessionStorage();
+  final snapshotStorage = InstagramSnapshotStorage();
+  final instagramClient = InstagramClient(sessionStorage: sessionStorage);
+  final appController = AppController(
+    sessionStorage: sessionStorage,
+    snapshotStorage: snapshotStorage,
+    instagramClient: instagramClient,
+  )..initialize();
 
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Text('Hello World!'),
-        ),
-      ),
-    );
-  }
+  runApp(
+    ChangeNotifierProvider<AppController>.value(
+      value: appController,
+      child: const FollowerReportsApp(),
+    ),
+  );
 }
