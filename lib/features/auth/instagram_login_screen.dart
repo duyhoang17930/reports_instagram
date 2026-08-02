@@ -25,8 +25,7 @@ class InstagramLoginScreen extends StatelessWidget {
               const Spacer(),
               CircleAvatar(
                 radius: 42,
-                backgroundColor:
-                    Theme.of(context).colorScheme.primaryContainer,
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 child: Icon(
                   Icons.bar_chart_rounded,
                   size: 42,
@@ -38,8 +37,8 @@ class InstagramLoginScreen extends StatelessWidget {
                 'Follower Reports',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -74,7 +73,7 @@ class InstagramLoginScreen extends StatelessWidget {
                     : () => _startInstagramLogin(context),
                 child: Text(
                   controller.isAuthenticating
-                      ? 'Validating session...'
+                      ? 'Saving session...'
                       : 'Continue with Instagram',
                 ),
               ),
@@ -108,10 +107,22 @@ class InstagramLoginScreen extends StatelessWidget {
 
     switch (result.status) {
       case InstagramLoginResultStatus.success:
-        await controller.completeLogin(result.session!);
+        try {
+          await controller.completeLogin(result.session!);
+        } catch (error) {
+          if (error is AppException) {
+            controller.registerLoginIssue(error);
+          } else {
+            controller.registerLoginIssue(
+              AppException(AppExceptionType.unknown, error.toString()),
+            );
+          }
+        }
         break;
       case InstagramLoginResultStatus.canceled:
       case InstagramLoginResultStatus.challengeRequired:
+      case InstagramLoginResultStatus.checkpointRequired:
+      case InstagramLoginResultStatus.consentRequired:
       case InstagramLoginResultStatus.twoFactorIncomplete:
       case InstagramLoginResultStatus.error:
         controller.registerLoginIssue(
@@ -128,11 +139,16 @@ class InstagramLoginScreen extends StatelessWidget {
   static IconData _iconForError(AppException error) {
     switch (error.type) {
       case AppExceptionType.challengeRequired:
+      case AppExceptionType.checkpointRequired:
         return Icons.security_outlined;
+      case AppExceptionType.consentRequired:
+        return Icons.fact_check_outlined;
       case AppExceptionType.twoFactorIncomplete:
         return Icons.phonelink_lock_outlined;
       case AppExceptionType.userCanceledLogin:
         return Icons.cancel_outlined;
+      case AppExceptionType.badRequest:
+        return Icons.http_outlined;
       default:
         return Icons.error_outline;
     }
@@ -142,10 +158,16 @@ class InstagramLoginScreen extends StatelessWidget {
     switch (error.type) {
       case AppExceptionType.challengeRequired:
         return 'Challenge required';
+      case AppExceptionType.checkpointRequired:
+        return 'Checkpoint required';
+      case AppExceptionType.consentRequired:
+        return 'Consent required';
       case AppExceptionType.twoFactorIncomplete:
         return 'Two-factor incomplete';
       case AppExceptionType.userCanceledLogin:
         return 'Login canceled';
+      case AppExceptionType.badRequest:
+        return 'Instagram returned HTTP 400';
       default:
         return 'Authentication error';
     }

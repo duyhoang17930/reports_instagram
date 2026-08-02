@@ -4,6 +4,9 @@ enum AppExceptionType {
   userCanceledLogin,
   twoFactorIncomplete,
   challengeRequired,
+  checkpointRequired,
+  consentRequired,
+  badRequest,
   unauthorized,
   forbidden,
   rateLimited,
@@ -54,7 +57,13 @@ class AppErrorText {
       case AppExceptionType.twoFactorIncomplete:
         return 'Two-factor authentication was not completed.';
       case AppExceptionType.challengeRequired:
-        return 'Instagram requires a challenge or checkpoint before this account can continue.';
+        return 'Instagram requires a challenge before this account can continue.';
+      case AppExceptionType.checkpointRequired:
+        return 'Instagram requires a checkpoint review before this account can continue.';
+      case AppExceptionType.consentRequired:
+        return 'Instagram requires additional consent before this account can continue.';
+      case AppExceptionType.badRequest:
+        return error.message;
       case AppExceptionType.rateLimited:
         return 'Instagram rate-limited this session. Please wait before syncing again.';
       case AppExceptionType.unexpectedHtml:

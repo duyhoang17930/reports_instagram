@@ -5,6 +5,8 @@ enum InstagramLoginResultStatus {
   success,
   canceled,
   challengeRequired,
+  checkpointRequired,
+  consentRequired,
   twoFactorIncomplete,
   error,
 }
@@ -38,7 +40,27 @@ class InstagramLoginResult {
       status: InstagramLoginResultStatus.challengeRequired,
       error: AppException(
         AppExceptionType.challengeRequired,
-        'Instagram presented a challenge or checkpoint.',
+        'Instagram presented a challenge page.',
+      ),
+    );
+  }
+
+  factory InstagramLoginResult.checkpointRequired() {
+    return const InstagramLoginResult(
+      status: InstagramLoginResultStatus.checkpointRequired,
+      error: AppException(
+        AppExceptionType.checkpointRequired,
+        'Instagram presented a checkpoint page.',
+      ),
+    );
+  }
+
+  factory InstagramLoginResult.consentRequired() {
+    return const InstagramLoginResult(
+      status: InstagramLoginResultStatus.consentRequired,
+      error: AppException(
+        AppExceptionType.consentRequired,
+        'Instagram presented a consent page.',
       ),
     );
   }

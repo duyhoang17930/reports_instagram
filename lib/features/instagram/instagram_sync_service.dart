@@ -9,8 +9,8 @@ class InstagramSyncService {
   InstagramSyncService({
     required InstagramClient instagramClient,
     InstagramClientConfig config = const InstagramClientConfig(),
-  })  : _instagramClient = instagramClient,
-        _config = config;
+  }) : _instagramClient = instagramClient,
+       _config = config;
 
   final InstagramClient _instagramClient;
   final InstagramClientConfig _config;
@@ -18,6 +18,8 @@ class InstagramSyncService {
   bool _syncInProgress = false;
 
   Future<InstagramRelationshipSnapshot> sync({
+    required InstagramSession session,
+    required InstagramBrowserRequestExecutor executeGet,
     required void Function(String message) onProgress,
   }) async {
     if (_syncInProgress) {
@@ -30,24 +32,20 @@ class InstagramSyncService {
     _syncInProgress = true;
 
     try {
-      onProgress('Validating Instagram session');
-      final validation = await _instagramClient.validateSession();
-      if (!validation.isValid || validation.session == null) {
-        throw const AppException(
-          AppExceptionType.sessionExpired,
-          'The Instagram session could not be validated.',
-        );
-      }
-
-      final session = validation.session!;
       final followers = await _fetchAllPages(
         label: 'followers',
-        fetchPage: (cursor) => _instagramClient.fetchFollowers(maxId: cursor),
+        fetchPage: (cursor) => _instagramClient.fetchFollowersInBrowser(
+          maxId: cursor,
+          executeGet: executeGet,
+        ),
         onProgress: onProgress,
       );
       final following = await _fetchAllPages(
         label: 'following',
-        fetchPage: (cursor) => _instagramClient.fetchFollowing(maxId: cursor),
+        fetchPage: (cursor) => _instagramClient.fetchFollowingInBrowser(
+          maxId: cursor,
+          executeGet: executeGet,
+        ),
         onProgress: onProgress,
       );
 
@@ -67,7 +65,8 @@ class InstagramSyncService {
 
   Future<List<InstagramRelationshipUser>> _fetchAllPages({
     required String label,
-    required Future<InstagramRelationshipPage> Function(String? cursor) fetchPage,
+    required Future<InstagramRelationshipPage> Function(String? cursor)
+    fetchPage,
     required void Function(String message) onProgress,
   }) async {
     final users = <InstagramRelationshipUser>[];

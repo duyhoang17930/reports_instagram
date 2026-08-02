@@ -4,6 +4,7 @@ import '../core/errors/app_exception.dart';
 import '../core/storage/instagram_session_storage.dart';
 import '../core/storage/instagram_snapshot_storage.dart';
 import '../core/utils/platform_support.dart';
+import '../features/instagram/instagram_browser_transport.dart';
 import '../features/instagram/instagram_client.dart';
 import '../features/instagram/instagram_models.dart';
 import '../features/instagram/instagram_sync_service.dart';
@@ -15,16 +16,18 @@ class AppController extends ChangeNotifier {
     required InstagramSessionStore sessionStorage,
     required InstagramSnapshotStore snapshotStorage,
     required InstagramClient instagramClient,
+    required InstagramBrowserTransport browserTransport,
     InstagramSyncService? syncService,
-  })  : _sessionStorage = sessionStorage,
-        _snapshotStorage = snapshotStorage,
-        _instagramClient = instagramClient,
-        _syncService =
-            syncService ?? InstagramSyncService(instagramClient: instagramClient);
+  }) : _sessionStorage = sessionStorage,
+       _snapshotStorage = snapshotStorage,
+       _browserTransport = browserTransport,
+       _syncService =
+           syncService ??
+           InstagramSyncService(instagramClient: instagramClient);
 
   final InstagramSessionStore _sessionStorage;
   final InstagramSnapshotStore _snapshotStorage;
-  final InstagramClient _instagramClient;
+  final InstagramBrowserTransport _browserTransport;
   final InstagramSyncService _syncService;
 
   bool _isInitialized = false;
@@ -79,8 +82,9 @@ class AppController extends ChangeNotifier {
     try {
       _session = await _sessionStorage.readSession();
       _snapshot = await _snapshotStorage.readSnapshot();
-      _sessionStatus =
-          _session == null ? InstagramSessionStatus.missing : InstagramSessionStatus.unknown;
+      _sessionStatus = _session == null
+          ? InstagramSessionStatus.missing
+          : InstagramSessionStatus.unknown;
     } catch (error) {
       _authError = _normalizeError(error);
       _sessionStatus = InstagramSessionStatus.missing;
@@ -117,25 +121,15 @@ class AppController extends ChangeNotifier {
 
     try {
       await _sessionStorage.saveSession(session);
-      final validation = await _instagramClient.validateSession();
-      if (!validation.isValid || validation.session == null) {
-        throw const AppException(
-          AppExceptionType.sessionExpired,
-          'Instagram login did not produce a valid session.',
-        );
-      }
-
-      _session = validation.session;
-      _sessionStatus = InstagramSessionStatus.valid;
-      await _sessionStorage.saveSession(_session!);
+      _session = session;
+      _sessionStatus = InstagramSessionStatus.unknown;
+      _syncError = null;
     } catch (error) {
-      await _sessionStorage.clearSession();
       _session = null;
       final appError = _normalizeError(error);
       _authError = appError;
-      _sessionStatus = appError.type == AppExceptionType.sessionExpired
-          ? InstagramSessionStatus.expired
-          : InstagramSessionStatus.missing;
+      _sessionStatus = InstagramSessionStatus.missing;
+      throw appError;
     } finally {
       _isAuthenticating = false;
       notifyListeners();
@@ -167,7 +161,18 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
       final snapshot = await _syncService.sync(
+        session: storedSession,
+        executeGet: _browserTransport.executeGet,
         onProgress: (message) {
           _syncProgressMessage = message;
           notifyListeners();
@@ -207,6 +212,7 @@ class AppController extends ChangeNotifier {
   Future<void> deleteLocalSession() async {
     try {
       await _sessionStorage.clearSession();
+      await _browserTransport.clear();
       _session = null;
       _sessionStatus = InstagramSessionStatus.missing;
       _authError = null;
@@ -221,6 +227,7 @@ class AppController extends ChangeNotifier {
     try {
       await _sessionStorage.clearSession();
       await _snapshotStorage.clearSnapshot();
+      await _browserTransport.clear();
       _session = null;
       _snapshot = null;
       _sessionStatus = InstagramSessionStatus.missing;
@@ -244,9 +251,6 @@ class AppController extends ChangeNotifier {
       return error;
     }
 
-    return AppException(
-      AppExceptionType.unknown,
-      error.toString(),
-    );
+    return AppException(AppExceptionType.unknown, error.toString());
   }
 }

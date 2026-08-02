@@ -4,6 +4,10 @@ class InstagramSession {
     required this.instagramUserId,
     this.username,
     this.profilePictureUrl,
+    this.browserUserAgent,
+    this.secChUa,
+    this.secChUaMobile,
+    this.secChUaPlatform,
     this.xIgWwwClaim,
     this.xWebSessionId,
     DateTime? capturedAt,
@@ -14,6 +18,10 @@ class InstagramSession {
   final String instagramUserId;
   final String? username;
   final String? profilePictureUrl;
+  final String? browserUserAgent;
+  final String? secChUa;
+  final String? secChUaMobile;
+  final String? secChUaPlatform;
   final String? xIgWwwClaim;
   final String? xWebSessionId;
   final DateTime capturedAt;
@@ -21,13 +29,29 @@ class InstagramSession {
 
   String? get sessionId => cookies['sessionid'];
   String? get csrfToken => cookies['csrftoken'];
+  String? get dsUserId => cookies['ds_user_id'];
+
+  bool get hasSessionId => sessionId != null && sessionId!.isNotEmpty;
+  bool get hasCsrfToken => csrfToken != null && csrfToken!.isNotEmpty;
+  bool get hasDsUserId => dsUserId != null && dsUserId!.isNotEmpty;
+
+  Map<String, bool> get requiredCookiePresence => <String, bool>{
+    'sessionid': hasSessionId,
+    'csrftoken': hasCsrfToken,
+    'ds_user_id': hasDsUserId,
+  };
+
+  String get requiredCookiePresenceSummary {
+    return requiredCookiePresence.entries
+        .map((entry) => '${entry.key}: ${entry.value ? 'present' : 'missing'}')
+        .join(', ');
+  }
 
   bool get hasRequiredCookies {
     return instagramUserId.isNotEmpty &&
-        sessionId != null &&
-        sessionId!.isNotEmpty &&
-        csrfToken != null &&
-        csrfToken!.isNotEmpty;
+        hasSessionId &&
+        hasCsrfToken &&
+        hasDsUserId;
   }
 
   String get serializedCookieHeader {
@@ -40,6 +64,10 @@ class InstagramSession {
   static InstagramSession? fromCookieMap(
     Map<String, String> cookies, {
     String? username,
+    String? browserUserAgent,
+    String? secChUa,
+    String? secChUaMobile,
+    String? secChUaPlatform,
   }) {
     final userId = cookies['ds_user_id'];
     if (userId == null || userId.isEmpty) {
@@ -50,6 +78,10 @@ class InstagramSession {
       cookies: Map<String, String>.from(cookies),
       instagramUserId: userId,
       username: username,
+      browserUserAgent: browserUserAgent,
+      secChUa: secChUa,
+      secChUaMobile: secChUaMobile,
+      secChUaPlatform: secChUaPlatform,
     );
 
     return session.hasRequiredCookies ? session : null;
@@ -62,6 +94,14 @@ class InstagramSession {
     bool clearUsername = false,
     String? profilePictureUrl,
     bool clearProfilePictureUrl = false,
+    String? browserUserAgent,
+    bool clearBrowserUserAgent = false,
+    String? secChUa,
+    bool clearSecChUa = false,
+    String? secChUaMobile,
+    bool clearSecChUaMobile = false,
+    String? secChUaPlatform,
+    bool clearSecChUaPlatform = false,
     String? xIgWwwClaim,
     bool clearXIgWwwClaim = false,
     String? xWebSessionId,
@@ -76,9 +116,20 @@ class InstagramSession {
       profilePictureUrl: clearProfilePictureUrl
           ? null
           : profilePictureUrl ?? this.profilePictureUrl,
+      browserUserAgent: clearBrowserUserAgent
+          ? null
+          : browserUserAgent ?? this.browserUserAgent,
+      secChUa: clearSecChUa ? null : secChUa ?? this.secChUa,
+      secChUaMobile: clearSecChUaMobile
+          ? null
+          : secChUaMobile ?? this.secChUaMobile,
+      secChUaPlatform: clearSecChUaPlatform
+          ? null
+          : secChUaPlatform ?? this.secChUaPlatform,
       xIgWwwClaim: clearXIgWwwClaim ? null : xIgWwwClaim ?? this.xIgWwwClaim,
-      xWebSessionId:
-          clearXWebSessionId ? null : xWebSessionId ?? this.xWebSessionId,
+      xWebSessionId: clearXWebSessionId
+          ? null
+          : xWebSessionId ?? this.xWebSessionId,
       capturedAt: capturedAt ?? this.capturedAt,
       lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
     );
@@ -90,6 +141,10 @@ class InstagramSession {
       'instagramUserId': instagramUserId,
       'username': username,
       'profilePictureUrl': profilePictureUrl,
+      'browserUserAgent': browserUserAgent,
+      'secChUa': secChUa,
+      'secChUaMobile': secChUaMobile,
+      'secChUaPlatform': secChUaPlatform,
       'xIgWwwClaim': xIgWwwClaim,
       'xWebSessionId': xWebSessionId,
       'capturedAt': capturedAt.toIso8601String(),
@@ -100,27 +155,28 @@ class InstagramSession {
   factory InstagramSession.fromJson(Map<String, dynamic> json) {
     return InstagramSession(
       cookies: Map<String, String>.from(
-        (json['cookies'] as Map<dynamic, dynamic>? ?? <dynamic, dynamic>{})
-            .map((key, value) => MapEntry(key.toString(), value.toString())),
+        (json['cookies'] as Map<dynamic, dynamic>? ?? <dynamic, dynamic>{}).map(
+          (key, value) => MapEntry(key.toString(), value.toString()),
+        ),
       ),
       instagramUserId: json['instagramUserId']?.toString() ?? '',
       username: json['username']?.toString(),
       profilePictureUrl: json['profilePictureUrl']?.toString(),
+      browserUserAgent: json['browserUserAgent']?.toString(),
+      secChUa: json['secChUa']?.toString(),
+      secChUaMobile: json['secChUaMobile']?.toString(),
+      secChUaPlatform: json['secChUaPlatform']?.toString(),
       xIgWwwClaim: json['xIgWwwClaim']?.toString(),
       xWebSessionId: json['xWebSessionId']?.toString(),
       capturedAt: DateTime.tryParse(json['capturedAt']?.toString() ?? ''),
-      lastValidatedAt:
-          DateTime.tryParse(json['lastValidatedAt']?.toString() ?? ''),
+      lastValidatedAt: DateTime.tryParse(
+        json['lastValidatedAt']?.toString() ?? '',
+      ),
     );
   }
 }
 
-enum InstagramSessionStatus {
-  unknown,
-  missing,
-  valid,
-  expired,
-}
+enum InstagramSessionStatus { unknown, missing, valid, expired }
 
 class InstagramSessionValidationResult {
   const InstagramSessionValidationResult({

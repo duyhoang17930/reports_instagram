@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 import '../core/widgets/app_message_card.dart';
 import '../features/auth/instagram_login_screen.dart';
 import '../features/home/home_shell.dart';
+import '../features/instagram/instagram_browser_transport.dart';
 import 'app_controller.dart';
 import 'app_theme.dart';
 
 class FollowerReportsApp extends StatelessWidget {
-  const FollowerReportsApp({super.key});
+  const FollowerReportsApp({super.key, required this.browserTransport});
+
+  final InstagramBrowserTransport browserTransport;
 
   @override
   Widget build(BuildContext context) {
@@ -16,28 +19,27 @@ class FollowerReportsApp extends StatelessWidget {
       title: 'Follower Reports',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: const _AppRoot(),
+      home: _AppRoot(browserTransport: browserTransport),
     );
   }
 }
 
 class _AppRoot extends StatelessWidget {
-  const _AppRoot();
+  const _AppRoot({required this.browserTransport});
+
+  final InstagramBrowserTransport browserTransport;
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
 
     if (!controller.isInitialized) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
+    Widget child;
     if (!controller.isSupportedPlatform) {
-      return Scaffold(
+      child = Scaffold(
         appBar: AppBar(title: const Text('Follower Reports')),
         body: const SafeArea(
           child: Padding(
@@ -53,12 +55,21 @@ class _AppRoot extends StatelessWidget {
           ),
         ),
       );
+    } else if (!controller.isSignedIn) {
+      child = const InstagramLoginScreen();
+    } else {
+      child = const HomeShell();
     }
 
-    if (!controller.isSignedIn) {
-      return const InstagramLoginScreen();
+    if (!controller.isSupportedPlatform) {
+      return child;
     }
 
-    return const HomeShell();
+    return Stack(
+      children: <Widget>[
+        child,
+        InstagramBrowserTransportHost(transport: browserTransport),
+      ],
+    );
   }
 }
