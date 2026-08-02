@@ -52,6 +52,46 @@ List<InstagramRelationshipUser> calculateFans({
       .toList(growable: false);
 }
 
+List<InstagramRelationshipUser> calculateNewFollowers({
+  required List<InstagramRelationshipUser> latestFollowers,
+  required List<InstagramRelationshipUser> previousFollowers,
+}) {
+  return _calculateAddedUsers(
+    latestUsers: latestFollowers,
+    previousUsers: previousFollowers,
+  );
+}
+
+List<InstagramRelationshipUser> calculateLostFollowers({
+  required List<InstagramRelationshipUser> latestFollowers,
+  required List<InstagramRelationshipUser> previousFollowers,
+}) {
+  return _calculateRemovedUsers(
+    latestUsers: latestFollowers,
+    previousUsers: previousFollowers,
+  );
+}
+
+List<InstagramRelationshipUser> calculateNewFollowing({
+  required List<InstagramRelationshipUser> latestFollowing,
+  required List<InstagramRelationshipUser> previousFollowing,
+}) {
+  return _calculateAddedUsers(
+    latestUsers: latestFollowing,
+    previousUsers: previousFollowing,
+  );
+}
+
+List<InstagramRelationshipUser> calculateLostFollowing({
+  required List<InstagramRelationshipUser> latestFollowing,
+  required List<InstagramRelationshipUser> previousFollowing,
+}) {
+  return _calculateRemovedUsers(
+    latestUsers: latestFollowing,
+    previousUsers: previousFollowing,
+  );
+}
+
 RelationshipReport buildRelationshipReport(
   InstagramRelationshipSnapshot snapshot,
 ) {
@@ -74,4 +114,68 @@ RelationshipReport buildRelationshipReport(
       following: deduplicatedFollowing,
     ),
   );
+}
+
+RelationshipHistoryReport buildRelationshipHistoryReport({
+  required InstagramRelationshipSnapshot latestSnapshot,
+  InstagramRelationshipSnapshot? previousSnapshot,
+}) {
+  if (previousSnapshot == null) {
+    return RelationshipHistoryReport(
+      newFollowers: const <InstagramRelationshipUser>[],
+      lostFollowers: const <InstagramRelationshipUser>[],
+      newFollowing: const <InstagramRelationshipUser>[],
+      lostFollowing: const <InstagramRelationshipUser>[],
+      latestSnapshotCreatedAt: latestSnapshot.createdAt,
+      previousSnapshotCreatedAt: null,
+    );
+  }
+
+  final latestFollowers = deduplicateUsers(latestSnapshot.followers);
+  final previousFollowers = deduplicateUsers(previousSnapshot.followers);
+  final latestFollowing = deduplicateUsers(latestSnapshot.following);
+  final previousFollowing = deduplicateUsers(previousSnapshot.following);
+
+  return RelationshipHistoryReport(
+    newFollowers: calculateNewFollowers(
+      latestFollowers: latestFollowers,
+      previousFollowers: previousFollowers,
+    ),
+    lostFollowers: calculateLostFollowers(
+      latestFollowers: latestFollowers,
+      previousFollowers: previousFollowers,
+    ),
+    newFollowing: calculateNewFollowing(
+      latestFollowing: latestFollowing,
+      previousFollowing: previousFollowing,
+    ),
+    lostFollowing: calculateLostFollowing(
+      latestFollowing: latestFollowing,
+      previousFollowing: previousFollowing,
+    ),
+    latestSnapshotCreatedAt: latestSnapshot.createdAt,
+    previousSnapshotCreatedAt: previousSnapshot.createdAt,
+  );
+}
+
+List<InstagramRelationshipUser> _calculateAddedUsers({
+  required List<InstagramRelationshipUser> latestUsers,
+  required List<InstagramRelationshipUser> previousUsers,
+}) {
+  final previousIds = previousUsers.map((user) => user.instagramUserId).toSet();
+
+  return latestUsers
+      .where((user) => !previousIds.contains(user.instagramUserId))
+      .toList(growable: false);
+}
+
+List<InstagramRelationshipUser> _calculateRemovedUsers({
+  required List<InstagramRelationshipUser> latestUsers,
+  required List<InstagramRelationshipUser> previousUsers,
+}) {
+  final latestIds = latestUsers.map((user) => user.instagramUserId).toSet();
+
+  return previousUsers
+      .where((user) => !latestIds.contains(user.instagramUserId))
+      .toList(growable: false);
 }

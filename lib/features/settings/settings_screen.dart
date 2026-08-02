@@ -24,8 +24,8 @@ class SettingsScreen extends StatelessWidget {
                 Text(
                   'Connected account',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(controller.accountUsername ?? 'Not available'),
@@ -44,7 +44,7 @@ class SettingsScreen extends StatelessWidget {
           icon: Icons.lock_outline,
           title: 'Local-only storage',
           message:
-              'Sensitive Instagram session values stay in secure device storage. Followers, following, and reports are stored only on this device.',
+              'Sensitive Instagram session values stay in secure device storage. Followers, following, and the two latest report snapshots are stored only on this device so the app can compare scans over time.',
         ),
         const SizedBox(height: 16),
         FilledButton.tonalIcon(

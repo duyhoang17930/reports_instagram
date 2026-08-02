@@ -35,6 +35,10 @@ class AppController extends ChangeNotifier {
   bool _isSyncing = false;
   String? _syncProgressMessage;
   InstagramSession? _session;
+  InstagramRelationshipSnapshotHistory _snapshotHistory =
+      const InstagramRelationshipSnapshotHistory(
+        snapshots: <InstagramRelationshipSnapshot>[],
+      );
   InstagramRelationshipSnapshot? _snapshot;
   InstagramSessionStatus _sessionStatus = InstagramSessionStatus.unknown;
   AppException? _authError;
@@ -47,6 +51,7 @@ class AppController extends ChangeNotifier {
   String? get syncProgressMessage => _syncProgressMessage;
   InstagramSession? get session => _session;
   InstagramRelationshipSnapshot? get snapshot => _snapshot;
+  InstagramRelationshipSnapshotHistory get snapshotHistory => _snapshotHistory;
   InstagramSessionStatus get sessionStatus => _sessionStatus;
   AppException? get authError => _authError;
   AppException? get syncError => _syncError;
@@ -57,6 +62,12 @@ class AppController extends ChangeNotifier {
   String? get accountProfilePictureUrl => _session?.profilePictureUrl;
   RelationshipReport? get relationshipReport =>
       _snapshot == null ? null : buildRelationshipReport(_snapshot!);
+  RelationshipHistoryReport? get relationshipHistoryReport => _snapshot == null
+      ? null
+      : buildRelationshipHistoryReport(
+          latestSnapshot: _snapshot!,
+          previousSnapshot: _snapshotHistory.previous,
+        );
 
   String get sessionStatusLabel {
     switch (_sessionStatus) {
@@ -81,7 +92,8 @@ class AppController extends ChangeNotifier {
 
     try {
       _session = await _sessionStorage.readSession();
-      _snapshot = await _snapshotStorage.readSnapshot();
+      _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
+      _snapshot = _snapshotHistory.latest;
       _sessionStatus = _session == null
           ? InstagramSessionStatus.missing
           : InstagramSessionStatus.unknown;
@@ -101,7 +113,8 @@ class AppController extends ChangeNotifier {
 
     try {
       _session = await _sessionStorage.readSession();
-      _snapshot = await _snapshotStorage.readSnapshot();
+      _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
+      _snapshot = _snapshotHistory.latest;
       if (_session == null) {
         _sessionStatus = InstagramSessionStatus.missing;
       } else if (_sessionStatus == InstagramSessionStatus.missing) {
@@ -179,7 +192,8 @@ class AppController extends ChangeNotifier {
         },
       );
       await _snapshotStorage.saveSnapshot(snapshot);
-      _snapshot = snapshot;
+      _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
+      _snapshot = _snapshotHistory.latest;
       _session = await _sessionStorage.readSession();
       _sessionStatus = InstagramSessionStatus.valid;
     } catch (error) {
@@ -201,6 +215,9 @@ class AppController extends ChangeNotifier {
     try {
       await _snapshotStorage.clearSnapshot();
       _snapshot = null;
+      _snapshotHistory = const InstagramRelationshipSnapshotHistory(
+        snapshots: <InstagramRelationshipSnapshot>[],
+      );
       _syncError = null;
     } catch (error) {
       _syncError = _normalizeError(error);
@@ -230,6 +247,9 @@ class AppController extends ChangeNotifier {
       await _browserTransport.clear();
       _session = null;
       _snapshot = null;
+      _snapshotHistory = const InstagramRelationshipSnapshotHistory(
+        snapshots: <InstagramRelationshipSnapshot>[],
+      );
       _sessionStatus = InstagramSessionStatus.missing;
       _authError = null;
       _syncError = null;

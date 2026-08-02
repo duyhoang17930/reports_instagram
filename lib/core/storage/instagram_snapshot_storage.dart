@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../errors/app_exception.dart';
 import '../../features/relationships/relationship_models.dart';
+import '../errors/app_exception.dart';
 
 abstract class InstagramSnapshotStore {
+  Future<InstagramRelationshipSnapshotHistory> readSnapshotHistory();
+
   Future<InstagramRelationshipSnapshot?> readSnapshot();
 
   Future<void> saveSnapshot(InstagramRelationshipSnapshot snapshot);
@@ -17,23 +19,28 @@ abstract class InstagramSnapshotStore {
 
 class InstagramSnapshotStorage implements InstagramSnapshotStore {
   InstagramSnapshotStorage({Future<Directory> Function()? directoryProvider})
-      : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
+    : _directoryProvider = directoryProvider ?? getApplicationSupportDirectory;
 
-  static const String _snapshotFileName = 'instagram_relationship_snapshot_v1.json';
+  static const String _snapshotFileName =
+      'instagram_relationship_snapshot_v1.json';
 
   final Future<Directory> Function() _directoryProvider;
 
   @override
-  Future<InstagramRelationshipSnapshot?> readSnapshot() async {
+  Future<InstagramRelationshipSnapshotHistory> readSnapshotHistory() async {
     try {
       final file = await _snapshotFile();
       if (!await file.exists()) {
-        return null;
+        return const InstagramRelationshipSnapshotHistory(
+          snapshots: <InstagramRelationshipSnapshot>[],
+        );
       }
 
       final rawJson = await file.readAsString();
       if (rawJson.trim().isEmpty) {
-        return null;
+        return const InstagramRelationshipSnapshotHistory(
+          snapshots: <InstagramRelationshipSnapshot>[],
+        );
       }
 
       final decoded = jsonDecode(rawJson);
@@ -44,13 +51,13 @@ class InstagramSnapshotStorage implements InstagramSnapshotStore {
         );
       }
 
-      return InstagramRelationshipSnapshot.fromJson(decoded);
+      return InstagramRelationshipSnapshotHistory.fromJson(decoded);
     } on AppException {
       rethrow;
     } catch (error, stackTrace) {
       throw AppException(
         AppExceptionType.storageFailure,
-        'Failed to read the saved Instagram snapshot.',
+        'Failed to read the saved Instagram snapshot history.',
         cause: error,
         stackTrace: stackTrace,
       );
@@ -58,11 +65,19 @@ class InstagramSnapshotStorage implements InstagramSnapshotStore {
   }
 
   @override
+  Future<InstagramRelationshipSnapshot?> readSnapshot() async {
+    final history = await readSnapshotHistory();
+    return history.latest;
+  }
+
+  @override
   Future<void> saveSnapshot(InstagramRelationshipSnapshot snapshot) async {
     try {
       final file = await _snapshotFile();
+      final existingHistory = await readSnapshotHistory();
+      final nextHistory = existingHistory.push(snapshot);
       await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode(snapshot.toJson()));
+      await file.writeAsString(jsonEncode(nextHistory.toJson()));
     } catch (error, stackTrace) {
       throw AppException(
         AppExceptionType.storageFailure,

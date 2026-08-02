@@ -14,7 +14,9 @@ class DashboardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
     final report = controller.relationshipReport;
+    final historyReport = controller.relationshipHistoryReport;
     final username = controller.accountUsername;
+    final hasHistory = historyReport?.hasPreviousSnapshot == true;
 
     return RefreshIndicator(
       onRefresh: controller.reloadLocalState,
@@ -28,11 +30,13 @@ class DashboardScreen extends StatelessWidget {
                 children: <Widget>[
                   CircleAvatar(
                     radius: 28,
-                    backgroundImage: controller.accountProfilePictureUrl != null &&
+                    backgroundImage:
+                        controller.accountProfilePictureUrl != null &&
                             controller.accountProfilePictureUrl!.isNotEmpty
                         ? NetworkImage(controller.accountProfilePictureUrl!)
                         : null,
-                    child: controller.accountProfilePictureUrl == null ||
+                    child:
+                        controller.accountProfilePictureUrl == null ||
                             controller.accountProfilePictureUrl!.isEmpty
                         ? Text(
                             (username ?? 'I').characters.first.toUpperCase(),
@@ -47,10 +51,8 @@ class DashboardScreen extends StatelessWidget {
                       children: <Widget>[
                         Text(
                           username ?? 'Instagram account',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -73,9 +75,7 @@ class DashboardScreen extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.sync),
-            label: Text(
-              controller.isSyncing ? 'Syncing...' : 'Sync now',
-            ),
+            label: Text(controller.isSyncing ? 'Syncing...' : 'Sync now'),
           ),
           const SizedBox(height: 16),
           if (controller.syncProgressMessage != null) ...<Widget>[
@@ -109,35 +109,49 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
           ],
-          GridView.count(
-            crossAxisCount: 2,
-            childAspectRatio: 1.25,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            children: <Widget>[
-              SummaryStatCard(
-                label: 'Followers',
-                value: report?.followers.length ?? 0,
-                icon: Icons.people_alt_outlined,
-              ),
-              SummaryStatCard(
-                label: 'Following',
-                value: report?.following.length ?? 0,
-                icon: Icons.person_add_alt_1_outlined,
-              ),
-              SummaryStatCard(
-                label: 'Not following back',
-                value: report?.notFollowingBack.length ?? 0,
-                icon: Icons.person_remove_alt_1_outlined,
-              ),
-              SummaryStatCard(
-                label: 'Fans',
-                value: report?.fans.length ?? 0,
-                icon: Icons.favorite_border,
-              ),
-            ],
+          if (report != null) ...<Widget>[
+            GridView.count(
+              crossAxisCount: 2,
+              childAspectRatio: 1.15,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: <Widget>[
+                SummaryStatCard(
+                  label: 'Followers',
+                  value: report.followers.length,
+                  icon: Icons.people_alt_outlined,
+                ),
+                SummaryStatCard(
+                  label: 'Following',
+                  value: report.following.length,
+                  icon: Icons.person_add_alt_1_outlined,
+                ),
+                SummaryStatCard(
+                  label: 'Not following you back',
+                  value: report.notFollowingBack.length,
+                  icon: Icons.person_remove_alt_1_outlined,
+                ),
+                SummaryStatCard(
+                  label: 'You don’t follow back',
+                  value: report.fans.length,
+                  icon: Icons.favorite_border,
+                ),
+                SummaryStatCard(
+                  label: 'You follow each other',
+                  value: report.mutual.length,
+                  icon: Icons.people_outline,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+          AppMessageCard(
+            icon: Icons.analytics_outlined,
+            title: 'How these reports work',
+            message:
+                'Instagram lets the app read your current Followers and Following. The app calculates mutual and follow-back reports locally, compares your two latest local scans for change reports, and labels unsupported Instagram-only ideas honestly instead of guessing them.',
           ),
           const SizedBox(height: 16),
           if (report == null)
@@ -145,16 +159,338 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.cloud_download_outlined,
               title: 'No local snapshot yet',
               message:
-                  'Tap “Sync now” to fetch followers and following, store the snapshot locally, and build your report.',
+                  'Tap “Sync now” to fetch followers and following, store the snapshot locally, and build your report catalog.',
+            )
+          else if (!hasHistory)
+            AppMessageCard(
+              icon: Icons.history_toggle_off,
+              title: 'History-based reports need one more sync',
+              message:
+                  'Your latest scan was saved on ${formatIsoDateTime(historyReport?.latestSnapshotCreatedAt)}. Run one more sync later to unlock New followers, Lost followers, New following, and Lost following.',
             )
           else
             AppMessageCard(
-              icon: Icons.people_outline,
-              title: 'Mutual accounts',
+              icon: Icons.compare_arrows,
+              title: 'History comparison is active',
               message:
-                  '${report.mutual.length} accounts follow each other between the local Followers and Following snapshots.',
+                  'The change reports below compare the latest scan from ${formatIsoDateTime(historyReport?.latestSnapshotCreatedAt)} against the previous scan from ${formatIsoDateTime(historyReport?.previousSnapshotCreatedAt)}.',
             ),
+          const SizedBox(height: 24),
+          Text(
+            'Report catalog',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Show every report type with counts when the app can measure them, and clear explanations when it cannot.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Available from the latest sync',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Followers',
+            countLabel: _countLabel(report?.followers.length),
+            statusLabel: 'Latest sync',
+            statusColor: Theme.of(context).colorScheme.primary,
+            description:
+                'Direct count from the Followers list returned by Instagram during your latest local sync.',
+            detail: report == null
+                ? 'Run “Sync now” to collect your first local snapshot.'
+                : 'Updated from the latest scan on this device.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Following',
+            countLabel: _countLabel(report?.following.length),
+            statusLabel: 'Latest sync',
+            statusColor: Theme.of(context).colorScheme.primary,
+            description:
+                'Direct count from the Following list returned by Instagram during your latest local sync.',
+            detail: report == null
+                ? 'Run “Sync now” to collect your first local snapshot.'
+                : 'Updated from the latest scan on this device.',
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Calculated from the latest local snapshot',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Not following you back',
+            countLabel: _countLabel(report?.notFollowingBack.length),
+            statusLabel: 'Calculated locally',
+            statusColor: Theme.of(context).colorScheme.tertiary,
+            description:
+                'Accounts you follow that do not appear in your latest Followers snapshot. This is Following minus Followers.',
+            detail: report == null
+                ? 'A local snapshot is required before this can be calculated.'
+                : 'Built by comparing your latest Followers and Following lists.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'You don’t follow back',
+            countLabel: _countLabel(report?.fans.length),
+            statusLabel: 'Calculated locally',
+            statusColor: Theme.of(context).colorScheme.tertiary,
+            description:
+                'Accounts that follow you but do not appear in your latest Following snapshot. This is Followers minus Following.',
+            detail: report == null
+                ? 'A local snapshot is required before this can be calculated.'
+                : 'Built by comparing your latest Followers and Following lists.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'You follow each other',
+            countLabel: _countLabel(report?.mutual.length),
+            statusLabel: 'Calculated locally',
+            statusColor: Theme.of(context).colorScheme.tertiary,
+            description:
+                'Accounts that appear in both your latest Followers and Following snapshots.',
+            detail: report == null
+                ? 'A local snapshot is required before this can be calculated.'
+                : 'Built from the intersection of your latest local lists.',
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Available after at least two scans',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'New followers',
+            countLabel: _historyCountLabel(
+              hasHistory: hasHistory,
+              count: historyReport?.newFollowers.length,
+            ),
+            statusLabel: hasHistory
+                ? 'Compared across 2 scans'
+                : 'Needs 2 scans',
+            statusColor: Theme.of(context).colorScheme.secondary,
+            description:
+                'Accounts that appear in the latest Followers snapshot but were not in the previous saved scan on this device.',
+            detail: hasHistory
+                ? 'Compared from your two latest local snapshots.'
+                : 'Instagram does not expose follow history. The app must save and compare scans over time.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Lost followers',
+            countLabel: _historyCountLabel(
+              hasHistory: hasHistory,
+              count: historyReport?.lostFollowers.length,
+            ),
+            statusLabel: hasHistory
+                ? 'Compared across 2 scans'
+                : 'Needs 2 scans',
+            statusColor: Theme.of(context).colorScheme.secondary,
+            description:
+                'Accounts that were in the previous Followers snapshot but are missing from the latest saved scan on this device.',
+            detail: hasHistory
+                ? 'Compared from your two latest local snapshots.'
+                : 'Instagram does not expose unfollow history. The app must save and compare scans over time.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'New following',
+            countLabel: _historyCountLabel(
+              hasHistory: hasHistory,
+              count: historyReport?.newFollowing.length,
+            ),
+            statusLabel: hasHistory
+                ? 'Compared across 2 scans'
+                : 'Needs 2 scans',
+            statusColor: Theme.of(context).colorScheme.secondary,
+            description:
+                'Accounts that appear in the latest Following snapshot but were not in the previous saved scan on this device.',
+            detail: hasHistory
+                ? 'Compared from your two latest local snapshots.'
+                : 'The app needs one previous local scan before it can compare following changes.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Lost following',
+            countLabel: _historyCountLabel(
+              hasHistory: hasHistory,
+              count: historyReport?.lostFollowing.length,
+            ),
+            statusLabel: hasHistory
+                ? 'Compared across 2 scans'
+                : 'Needs 2 scans',
+            statusColor: Theme.of(context).colorScheme.secondary,
+            description:
+                'Accounts that were in the previous Following snapshot but are missing from the latest saved scan on this device.',
+            detail: hasHistory
+                ? 'Compared from your two latest local snapshots.'
+                : 'The app needs one previous local scan before it can compare following changes.',
+          ),
+          const SizedBox(height: 24),
+          Text(
+            'Not available from the current data source',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Blocked you / Unblocked you',
+            statusLabel: 'Not available',
+            statusColor: Theme.of(context).colorScheme.error,
+            description:
+                'Instagram does not provide a reliable report for who blocked or unblocked you through the data this app reads.',
+            detail:
+                'The app would only be guessing from indirect signals, so it stays honest and leaves this unsupported.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Accounts deleted or disabled / Reactivated',
+            statusLabel: 'Not available',
+            statusColor: Theme.of(context).colorScheme.error,
+            description:
+                'The current sync only captures relationship lists, not durable account lifecycle states for deleted, disabled, or reactivated profiles.',
+            detail:
+                'Those states cannot be confirmed reliably from the data currently stored on this device.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Ghost followers',
+            statusLabel: 'Not available',
+            statusColor: Theme.of(context).colorScheme.error,
+            description:
+                'Ghost followers need a custom engagement definition, such as likes, comments, or story views over time.',
+            detail:
+                'The app does not collect interaction activity, so it cannot score this honestly.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title: 'Profile interactions / Story interactions',
+            statusLabel: 'Not available',
+            statusColor: Theme.of(context).colorScheme.error,
+            description:
+                'The current sync does not collect reliable profile-visit, story-view, like, or comment histories for long-term reporting.',
+            detail:
+                'Instagram does not expose a stable public report for these categories through this app’s current flow.',
+          ),
+          const SizedBox(height: 12),
+          _ReportCategoryCard(
+            title:
+                'Admirers / Admired / Profiles you are interested in / Top followers',
+            statusLabel: 'Not available',
+            statusColor: Theme.of(context).colorScheme.error,
+            description:
+                'These are product-specific ranking ideas rather than official Instagram report categories.',
+            detail:
+                'They would require private engagement signals or custom scoring that this app does not collect today.',
+          ),
         ],
+      ),
+    );
+  }
+}
+
+String _countLabel(int? count) {
+  return count == null ? '—' : '$count';
+}
+
+String _historyCountLabel({required bool hasHistory, int? count}) {
+  if (!hasHistory) {
+    return '—';
+  }
+
+  return '$count';
+}
+
+class _ReportCategoryCard extends StatelessWidget {
+  const _ReportCategoryCard({
+    required this.title,
+    required this.statusLabel,
+    required this.statusColor,
+    required this.description,
+    this.countLabel,
+    this.detail,
+  });
+
+  final String title;
+  final String statusLabel;
+  final Color statusColor;
+  final String description;
+  final String? countLabel;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (countLabel != null) ...<Widget>[
+                  const SizedBox(width: 12),
+                  Text(
+                    countLabel!,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                statusLabel,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(description),
+            if (detail != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                detail!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
