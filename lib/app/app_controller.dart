@@ -250,7 +250,10 @@ class AppController extends ChangeNotifier {
 
       final result = await _storiesService.fetchStoriesForUsers(
         session: storedSession,
-        executeGet: _browserTransport.executeGet,
+        executePost: (uri, formData) => _browserTransport.executePost(
+          uri: uri,
+          formData: formData,
+        ),
         userIds: followingUserIds,
       );
 

@@ -84,10 +84,10 @@ class StoriesService {
     }
   }
 
-  /// Fetches stories using the browser-based approach
+  /// Fetches stories for a list of user IDs using GraphQL POST
   Future<InstagramStoriesResult> fetchStoriesForUsers({
     required InstagramSession session,
-    required InstagramBrowserRequestExecutor executeGet,
+    required Future<InstagramTransportResponse> Function(Uri, Map<String, String>) executePost,
     required List<String> userIds,
   }) async {
     if (userIds.isEmpty) {
@@ -95,13 +95,42 @@ class StoriesService {
     }
 
     try {
-      // Use a simple GET request to the stories endpoint instead
-      final storiesUri = Uri.parse(
-        'https://www.instagram.com/api/v1/feed/reels_tray/',
-      );
+      final uri = Uri.parse('https://www.instagram.com/graphql/query/');
 
-      final response = await executeGet(storiesUri);
-      return _parseReelsTrayResponse(response.body);
+      debugPrint('Stories query: requesting stories for ${userIds.length} users: $userIds');
+
+      final variables = {
+        'reel_ids_arr': userIds,
+        '__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider': true,
+      };
+
+      final docId = '27620632657555742';
+
+      final formData = <String, String>{
+        'av': session.instagramUserId,
+        '__d': 'www',
+        '__user': '0',
+        '__a': '1',
+        '__req': '13',
+        'dpr': '1',
+        '__ccg': 'EXCELLENT',
+        'fb_api_caller_class': 'RelayModern',
+        'fb_api_req_friendly_name': 'PolarisStoriesV3ReelPageStandaloneQuery',
+        'server_timestamps': 'true',
+        'variables': jsonEncode(variables),
+        'doc_id': docId,
+      };
+
+      final response = await executePost(uri, formData);
+
+      debugPrint('Following stories HTTP: ${response.statusCode}');
+      debugPrint('Following stories body: ${response.body}');
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('Following stories request failed: HTTP ${response.statusCode}');
+      }
+
+      return _parseGraphQLResponse(response.body);
     } catch (error) {
       debugPrint('Error fetching stories for users: $error');
       rethrow;
@@ -129,13 +158,12 @@ class StoriesService {
         '__d': 'www',
         '__user': '0',
         '__a': '1',
-        '__req': 'p',
-        '__hs': '20668.HYP:instagram_web_pkg.2.1...0',
+        '__req': '13',
         'dpr': '1',
         '__ccg': 'EXCELLENT',
-        '__rev': '1044339756',
-        '__s': 'lhjizr:qxmbn6:nd5d81',
-        '__hsi': '7669830547535891057',
+        'fb_api_caller_class': 'RelayModern',
+        'fb_api_req_friendly_name': 'PolarisStoriesV3ReelPageStandaloneQuery',
+        'server_timestamps': 'true',
         'variables': jsonEncode(variables),
         'doc_id': docId,
       };
@@ -145,41 +173,6 @@ class StoriesService {
     } catch (error) {
       debugPrint('Error fetching user story: $error');
       rethrow;
-    }
-  }
-
-  InstagramStoriesResult _parseReelsTrayResponse(String body) {
-    try {
-      dynamic jsonData;
-
-      // Handle the __a=1 format (compressed JSON after redirect)
-      if (body.startsWith('for (;;);')) {
-        jsonData = jsonDecode(body.substring(9));
-      } else if (body.startsWith('{')) {
-        jsonData = jsonDecode(body);
-      } else {
-        return const InstagramStoriesResult(stories: [], totalCount: 0);
-      }
-
-      if (jsonData == null) {
-        return const InstagramStoriesResult(stories: [], totalCount: 0);
-      }
-
-      // Parse the reels_tray response
-      final tray = jsonData['tray'] as List<dynamic>?;
-
-      if (tray == null) {
-        final reels = jsonData['reels'] as List<dynamic>?;
-        if (reels == null) {
-          return const InstagramStoriesResult(stories: [], totalCount: 0);
-        }
-        return _parseReelsList(reels);
-      }
-
-      return _parseReelsList(tray);
-    } catch (e) {
-      debugPrint('Error parsing stories response: $e');
-      return const InstagramStoriesResult(stories: [], totalCount: 0);
     }
   }
 
@@ -207,7 +200,10 @@ class StoriesService {
 
   InstagramStory? _parseReelItem(Map<String, dynamic> item) {
     final user = item['user'] as Map<String, dynamic>?;
-    if (user == null) return null;
+    if (user == null) {
+      debugPrint('Reel parse: no user in item, keys: ${item.keys}');
+      return null;
+    }
 
     final userId = user['pk']?.toString() ?? user['id']?.toString() ?? '';
     final username = user['username']?.toString() ?? '';
@@ -218,22 +214,32 @@ class StoriesService {
     final items = item['items'] as List<dynamic>?;
     final latestReelMedia = item['latest_reel_media'];
 
+    debugPrint('Reel parse: user=$username, has_story=$explicitHasStory, items=${items?.length}, latestReelMedia=$latestReelMedia');
+
     // Has story if: explicit flag is true, OR has items, OR latest_reel_media exists
     final hasStory = explicitHasStory == true ||
         (items != null && items.isNotEmpty) ||
         latestReelMedia != null;
 
-    if (!hasStory) return null;
+    if (!hasStory) {
+      debugPrint('Reel parse: no story for $username');
+      return null;
+    }
 
     List<StoryReelMedia>? parsedReelMedia;
 
-    // Try to get story media from items array (GraphQL format) or latest_reel_media (REST format)
+    // Parse all story items from the items array (GraphQL format)
+    // latest_reel_media is a timestamp, not a media object, so we only check for items
     if (items != null && items.isNotEmpty) {
-      // Get the first item's media info
-      final firstItem = items.first as Map<String, dynamic>;
-      parsedReelMedia = [StoryReelMedia.fromJson(firstItem)];
-    } else if (latestReelMedia is Map<String, dynamic>) {
-      parsedReelMedia = [StoryReelMedia.fromJson(latestReelMedia)];
+      debugPrint('Reel parse: parsing ${items.length} items for $username');
+      final parsedItems = items
+          .whereType<Map<String, dynamic>>()
+          .map(StoryReelMedia.fromJson)
+          .toList();
+
+      if (parsedItems.isNotEmpty) {
+        parsedReelMedia = parsedItems;
+      }
     }
 
     return InstagramStory(
@@ -259,26 +265,40 @@ class StoriesService {
       }
 
       if (jsonData == null) {
+        debugPrint('GraphQL parse: jsonData is null');
         return const InstagramStoriesResult(stories: [], totalCount: 0);
+      }
+
+      // Check for GraphQL errors first
+      final graphqlErrors = jsonData['errors'] as List<dynamic>?;
+      if (graphqlErrors != null && graphqlErrors.isNotEmpty) {
+        debugPrint('GraphQL errors: $graphqlErrors');
       }
 
       final data = jsonData['data'] as Map<String, dynamic>?;
       if (data == null) {
+        debugPrint('GraphQL parse: data is null, full response: $jsonData');
         return const InstagramStoriesResult(stories: [], totalCount: 0);
       }
+
+      debugPrint('GraphQL data keys: ${data.keys}');
 
       // The GraphQL response wraps reels_media in an object: xdt_api__v1__feed__reels_media.reels_media
       final reelsMediaWrapper = data['xdt_api__v1__feed__reels_media'] as Map<String, dynamic>?;
 
       if (reelsMediaWrapper == null) {
+        debugPrint('GraphQL parse: reelsMediaWrapper is null');
         return const InstagramStoriesResult(stories: [], totalCount: 0);
       }
 
       final reelsMedia = reelsMediaWrapper['reels_media'] as List<dynamic>?;
 
       if (reelsMedia == null) {
+        debugPrint('GraphQL parse: reelsMedia is null');
         return const InstagramStoriesResult(stories: [], totalCount: 0);
       }
+
+      debugPrint('GraphQL parse: found ${reelsMedia.length} reels');
 
       return _parseReelsList(reelsMedia);
     } catch (e) {

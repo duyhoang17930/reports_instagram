@@ -19,6 +19,7 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
   bool _isLoadingFollowing = false;
   bool _isLoadingMyStory = false;
   String? _errorMessage;
+  InstagramStory? _selectedFollowingStory;
 
   @override
   void initState() {
@@ -34,10 +35,9 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
   }
 
   Future<void> _loadAllStories() async {
-    await Future.wait([
-      _loadFollowingStories(),
-      _loadMyStory(),
-    ]);
+    // Load sequentially to avoid browser transport race condition
+    await _loadMyStory();
+    await _loadFollowingStories();
   }
 
   Future<void> _loadFollowingStories() async {
@@ -58,11 +58,16 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
 
     try {
       final result = await controller.fetchStories();
+      debugPrint('Following stories loaded: ${result.stories.length} stories');
+      for (final story in result.stories) {
+        debugPrint('  - ${story.username}: hasStory=${story.hasStory}, media=${story.latestStoryReelMedia?.length} items');
+      }
       setState(() {
         _followingStories = result.stories;
         _isLoadingFollowing = false;
       });
     } catch (error) {
+      debugPrint('Following stories error: $error');
       setState(() {
         _errorMessage = error.toString();
         _isLoadingFollowing = false;
@@ -153,19 +158,298 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 0.7,
+    // Show the first story directly (your own story)
+    final myStory = _myStory.first;
+    final storyMedia = myStory.latestStoryReelMedia;
+
+    if (storyMedia == null || storyMedia.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [
+          AppMessageCard(
+            icon: Icons.image_not_supported_outlined,
+            title: 'Cannot load story',
+            message: 'Story media is not available.',
+          ),
+        ],
+      );
+    }
+
+    // Display the story media directly
+    final media = storyMedia.first;
+
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          // Story header
+          Container(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundImage: myStory.profilePictureUrl != null
+                      ? NetworkImage(myStory.profilePictureUrl!)
+                      : null,
+                  child: myStory.profilePictureUrl == null
+                      ? const Icon(Icons.person)
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        myStory.username,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      Text(
+                        'Your Story',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    // Optionally close or go back
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Story media - image or video placeholder
+          if (media.isVideo)
+            Container(
+              width: double.infinity,
+              height: 400,
+              color: Colors.black,
+              child: const Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.videocam, size: 64, color: Colors.white54),
+                    SizedBox(height: 8),
+                    Text(
+                      'Video story',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Video playback not yet implemented',
+                      style: TextStyle(color: Colors.white38, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 600),
+              child: AspectRatio(
+                aspectRatio: 9 / 16,
+                child: Image.network(
+                  media.mediaUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Container(
+                      color: Colors.black,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: Colors.grey[900],
+                      child: const Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.broken_image, size: 64, color: Colors.white54),
+                            SizedBox(height: 8),
+                            Text(
+                              'Failed to load image',
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
       ),
-      itemCount: _myStory.length,
-      itemBuilder: (context, index) {
-        final story = _myStory[index];
-        return _StoryTile(story: story, isOwnStory: true);
-      },
+    );
+  }
+
+  Widget _buildFollowingStoryView(InstagramStory story) {
+    final storyMedia = story.latestStoryReelMedia;
+
+    if (storyMedia == null || storyMedia.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const AppMessageCard(
+            icon: Icons.image_not_supported_outlined,
+            title: 'Cannot load story',
+            message: 'Story media is not available.',
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () {
+              setState(() {
+                _selectedFollowingStory = null;
+              });
+            },
+            icon: const Icon(Icons.arrow_back),
+            label: const Text('Back'),
+          ),
+        ],
+      );
+    }
+
+    final media = storyMedia.first;
+
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          // Story header with back button
+          Container(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () {
+                    setState(() {
+                      _selectedFollowingStory = null;
+                    });
+                  },
+                ),
+                const SizedBox(width: 8),
+                CircleAvatar(
+                  radius: 24,
+                  backgroundImage: story.profilePictureUrl != null
+                      ? NetworkImage(story.profilePictureUrl!)
+                      : null,
+                  child: story.profilePictureUrl == null
+                      ? const Icon(Icons.person)
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        story.username,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      Text(
+                        'Following',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Story media - image or video placeholder
+          if (media.isVideo)
+            Container(
+              width: double.infinity,
+              height: 400,
+              color: Colors.black,
+              child: const Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.videocam, size: 64, color: Colors.white54),
+                    SizedBox(height: 8),
+                    Text(
+                      'Video story',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Video playback not yet implemented',
+                      style: TextStyle(color: Colors.white38, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 600),
+              child: AspectRatio(
+                aspectRatio: 9 / 16,
+                child: Image.network(
+                  media.mediaUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Container(
+                      color: Colors.black,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: Colors.grey[900],
+                      child: const Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.broken_image, size: 64, color: Colors.white54),
+                            SizedBox(height: 8),
+                            Text(
+                              'Failed to load image',
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -235,6 +519,11 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       );
     }
 
+    // If a story is selected, show it directly
+    if (_selectedFollowingStory != null) {
+      return _buildFollowingStoryView(_selectedFollowingStory!);
+    }
+
     return RefreshIndicator(
       onRefresh: _loadAllStories,
       child: GridView.builder(
@@ -248,7 +537,15 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
         itemCount: _followingStories.length,
         itemBuilder: (context, index) {
           final story = _followingStories[index];
-          return _StoryTile(story: story, isOwnStory: false);
+          return _StoryTile(
+            story: story,
+            isOwnStory: false,
+            onTap: () {
+              setState(() {
+                _selectedFollowingStory = story;
+              });
+            },
+          );
         },
       ),
     );
@@ -256,17 +553,22 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
 }
 
 class _StoryTile extends StatelessWidget {
-  const _StoryTile({required this.story, required this.isOwnStory});
+  const _StoryTile({
+    required this.story,
+    required this.isOwnStory,
+    this.onTap,
+  });
 
   final InstagramStory story;
   final bool isOwnStory;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return GestureDetector(
-      onTap: () {
+      onTap: onTap ?? () {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Story from ${story.username}'),
