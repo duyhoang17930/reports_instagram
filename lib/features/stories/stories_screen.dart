@@ -12,43 +12,89 @@ class StoriesScreen extends StatefulWidget {
   State<StoriesScreen> createState() => _StoriesScreenState();
 }
 
-class _StoriesScreenState extends State<StoriesScreen> {
-  List<InstagramStory> _stories = [];
-  bool _isLoading = false;
+class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  List<InstagramStory> _followingStories = [];
+  List<InstagramStory> _myStory = [];
+  bool _isLoadingFollowing = false;
+  bool _isLoadingMyStory = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadStories();
+    _tabController = TabController(length: 2, vsync: this);
+    _loadAllStories();
   }
 
-  Future<void> _loadStories() async {
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAllStories() async {
+    await Future.wait([
+      _loadFollowingStories(),
+      _loadMyStory(),
+    ]);
+  }
+
+  Future<void> _loadFollowingStories() async {
     final controller = context.read<AppController>();
     final session = controller.session;
 
     if (session == null) {
       setState(() {
         _errorMessage = 'No Instagram session. Please sign in first.';
+        _isLoadingFollowing = false;
       });
       return;
     }
 
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _isLoadingFollowing = true;
     });
 
     try {
       final result = await controller.fetchStories();
       setState(() {
-        _stories = result.stories;
-        _isLoading = false;
+        _followingStories = result.stories;
+        _isLoadingFollowing = false;
       });
     } catch (error) {
       setState(() {
         _errorMessage = error.toString();
-        _isLoading = false;
+        _isLoadingFollowing = false;
+      });
+    }
+  }
+
+  Future<void> _loadMyStory() async {
+    final controller = context.read<AppController>();
+    final session = controller.session;
+
+    if (session == null) {
+      setState(() {
+        _isLoadingMyStory = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoadingMyStory = true;
+    });
+
+    try {
+      final result = await controller.fetchUserStory();
+      setState(() {
+        _myStory = result.stories;
+        _isLoadingMyStory = false;
+      });
+    } catch (error) {
+      debugPrint('Error loading my story: $error');
+      setState(() {
+        _isLoadingMyStory = false;
       });
     }
   }
@@ -58,40 +104,73 @@ class _StoriesScreenState extends State<StoriesScreen> {
     final controller = context.watch<AppController>();
     final snapshot = controller.snapshot;
 
-    if (_isLoading) {
+    return Column(
+      children: [
+        TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: 'My Story'),
+            Tab(text: 'Following'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _buildMyStoryTab(snapshot != null),
+              _buildFollowingTab(snapshot != null),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMyStoryTab(bool hasSnapshot) {
+    if (_isLoadingMyStory) {
       return const Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             CircularProgressIndicator(),
             SizedBox(height: 16),
-            Text('Loading stories...'),
+            Text('Loading your story...'),
           ],
         ),
       );
     }
 
-    if (_errorMessage != null) {
+    if (_myStory.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: [
+        children: const [
           AppMessageCard(
-            icon: Icons.error_outline,
-            title: 'Unable to load stories',
-            message: _errorMessage!,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _loadStories,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Try Again'),
+            icon: Icons.auto_awesome_outlined,
+            title: 'No story available',
+            message: 'You haven\'t posted any story recently. Open Instagram to create one!',
           ),
         ],
       );
     }
 
-    if (snapshot == null) {
+    return GridView.builder(
+      padding: const EdgeInsets.all(16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        childAspectRatio: 0.7,
+      ),
+      itemCount: _myStory.length,
+      itemBuilder: (context, index) {
+        final story = _myStory[index];
+        return _StoryTile(story: story, isOwnStory: true);
+      },
+    );
+  }
+
+  Widget _buildFollowingTab(bool hasSnapshot) {
+    if (!hasSnapshot) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: const [
@@ -104,7 +183,40 @@ class _StoriesScreenState extends State<StoriesScreen> {
       );
     }
 
-    if (_stories.isEmpty) {
+    if (_isLoadingFollowing) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Loading stories...'),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null && _followingStories.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          AppMessageCard(
+            icon: Icons.error_outline,
+            title: 'Unable to load stories',
+            message: _errorMessage!,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _loadAllStories,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Try Again'),
+          ),
+        ],
+      );
+    }
+
+    if (_followingStories.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -115,7 +227,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: _loadStories,
+            onPressed: _loadAllStories,
             icon: const Icon(Icons.refresh),
             label: const Text('Refresh'),
           ),
@@ -124,7 +236,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
     }
 
     return RefreshIndicator(
-      onRefresh: _loadStories,
+      onRefresh: _loadAllStories,
       child: GridView.builder(
         padding: const EdgeInsets.all(16),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -133,10 +245,10 @@ class _StoriesScreenState extends State<StoriesScreen> {
           mainAxisSpacing: 8,
           childAspectRatio: 0.7,
         ),
-        itemCount: _stories.length,
+        itemCount: _followingStories.length,
         itemBuilder: (context, index) {
-          final story = _stories[index];
-          return _StoryTile(story: story);
+          final story = _followingStories[index];
+          return _StoryTile(story: story, isOwnStory: false);
         },
       ),
     );
@@ -144,9 +256,10 @@ class _StoriesScreenState extends State<StoriesScreen> {
 }
 
 class _StoryTile extends StatelessWidget {
-  const _StoryTile({required this.story});
+  const _StoryTile({required this.story, required this.isOwnStory});
 
   final InstagramStory story;
+  final bool isOwnStory;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +311,7 @@ class _StoryTile extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            story.username,
+            isOwnStory ? 'Your Story' : story.username,
             style: theme.textTheme.bodySmall,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

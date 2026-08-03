@@ -8,7 +8,6 @@ import 'story_models.dart';
 
 class StoriesService {
   /// Fetches stories using the browser-based approach
-  /// This method queries stories for a list of user IDs
   Future<InstagramStoriesResult> fetchStoriesForUsers({
     required InstagramSession session,
     required InstagramBrowserRequestExecutor executeGet,
@@ -20,7 +19,6 @@ class StoriesService {
 
     try {
       // Use a simple GET request to the stories endpoint instead
-      // This is the endpoint Instagram uses for stories tray
       final storiesUri = Uri.parse(
         'https://www.instagram.com/api/v1/feed/reels_tray/',
       );
@@ -29,6 +27,46 @@ class StoriesService {
       return _parseReelsTrayResponse(response.body);
     } catch (error) {
       debugPrint('Error fetching stories for users: $error');
+      rethrow;
+    }
+  }
+
+  /// Fetches the user's own story using GraphQL query
+  Future<InstagramStoriesResult> fetchUserStory({
+    required InstagramSession session,
+    required Future<InstagramTransportResponse> Function(Uri, Map<String, String>) executePost,
+    required String userId,
+  }) async {
+    try {
+      final uri = Uri.parse('https://www.instagram.com/graphql/query/');
+
+      final variables = {
+        'reel_ids_arr': [userId],
+        '__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider': true,
+      };
+
+      final docId = '27620632657555742';
+
+      final formData = <String, String>{
+        'av': session.instagramUserId,
+        '__d': 'www',
+        '__user': '0',
+        '__a': '1',
+        '__req': 'p',
+        '__hs': '20668.HYP:instagram_web_pkg.2.1...0',
+        'dpr': '1',
+        '__ccg': 'EXCELLENT',
+        '__rev': '1044339756',
+        '__s': 'lhjizr:qxmbn6:nd5d81',
+        '__hsi': '7669830547535891057',
+        'variables': jsonEncode(variables),
+        'doc_id': docId,
+      };
+
+      final response = await executePost(uri, formData);
+      return _parseGraphQLResponse(response.body);
+    } catch (error) {
+      debugPrint('Error fetching user story: $error');
       rethrow;
     }
   }
@@ -54,7 +92,6 @@ class StoriesService {
       final tray = jsonData['tray'] as List<dynamic>?;
 
       if (tray == null) {
-        // Try alternate format
         final reels = jsonData['reels'] as List<dynamic>?;
         if (reels == null) {
           return const InstagramStoriesResult(stories: [], totalCount: 0);
@@ -99,12 +136,10 @@ class StoriesService {
     final username = user['username']?.toString() ?? '';
     final profilePicUrl = user['profile_pic_url']?.toString();
 
-    // Check if user has a story
     final hasStory = item['has_story'] as bool? ?? false;
 
     if (!hasStory) return null;
 
-    // Get latest story reel media
     List<StoryReelMedia>? latestReelMedia;
     final reelMedia = item['latest_reel_media'] as Map<String, dynamic>?;
     if (reelMedia != null) {
@@ -119,42 +154,6 @@ class StoriesService {
       hasStory: hasStory,
       latestStoryReelMedia: latestReelMedia,
     );
-  }
-
-  /// Alternative method using the GraphQL endpoint
-  Future<InstagramStoriesResult> fetchStoriesViaGraphQL({
-    required InstagramSession session,
-    required InstagramBrowserRequestExecutor executeGet,
-    required List<String> userIds,
-  }) async {
-    if (userIds.isEmpty) {
-      return const InstagramStoriesResult(stories: [], totalCount: 0);
-    }
-
-    try {
-      final variables = {
-        'reel_ids_arr': userIds.take(50).toList(),
-        '__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider': true,
-      };
-
-      final docId = '27620632657555742';
-
-      // Build query string for GET request
-      final queryParams = <String, String>{
-        'variables': jsonEncode(variables),
-        'doc_id': docId,
-      };
-
-      final graphQlUri = Uri.parse(
-        'https://www.instagram.com/graphql/query/',
-      ).replace(queryParameters: queryParams);
-
-      final response = await executeGet(graphQlUri);
-      return _parseGraphQLResponse(response.body);
-    } catch (error) {
-      debugPrint('Error fetching stories via GraphQL: $error');
-      rethrow;
-    }
   }
 
   InstagramStoriesResult _parseGraphQLResponse(String body) {
@@ -173,7 +172,6 @@ class StoriesService {
         return const InstagramStoriesResult(stories: [], totalCount: 0);
       }
 
-      // Try to find reels_media in the response
       final data = jsonData['data'] as Map<String, dynamic>?;
       if (data == null) {
         return const InstagramStoriesResult(stories: [], totalCount: 0);

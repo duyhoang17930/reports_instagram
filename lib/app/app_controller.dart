@@ -254,6 +254,37 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<InstagramStoriesResult> fetchUserStory() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      // Get the user's own Instagram user ID
+      final userId = storedSession.instagramUserId;
+      if (userId.isEmpty) {
+        return const InstagramStoriesResult(stories: [], totalCount: 0);
+      }
+
+      final result = await _storiesService.fetchUserStory(
+        session: storedSession,
+        executePost: (uri, formData) => _browserTransport.executePost(uri: uri, formData: formData),
+        userId: userId,
+      );
+
+      return result;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
   Future<void> clearCachedFollowerData() async {
     try {
       await _snapshotStorage.clearSnapshot();
