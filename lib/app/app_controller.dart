@@ -10,6 +10,7 @@ import '../features/instagram/instagram_models.dart';
 import '../features/instagram/instagram_sync_service.dart';
 import '../features/relationships/relationship_models.dart';
 import '../features/relationships/relationship_utils.dart';
+import '../features/profile/profile_models.dart';
 import '../features/stories/story_models.dart';
 import '../features/stories/stories_service.dart';
 
@@ -47,6 +48,7 @@ class AppController extends ChangeNotifier {
   InstagramSessionStatus _sessionStatus = InstagramSessionStatus.unknown;
   AppException? _authError;
   AppException? _syncError;
+  InstagramUserProfile? _userProfile;
 
   bool get isInitialized => _isInitialized;
   bool get isSupportedPlatform => PlatformSupport.isMobile;
@@ -63,7 +65,12 @@ class AppController extends ChangeNotifier {
   bool get showSessionExpiredWarning =>
       _sessionStatus == InstagramSessionStatus.expired;
   String? get accountUsername => _session?.username ?? _snapshot?.username;
-  String? get accountProfilePictureUrl => _session?.profilePictureUrl;
+  String? get accountProfilePictureUrl => _userProfile?.profilePicUrl ?? _session?.profilePictureUrl;
+  InstagramUserProfile? get userProfile => _userProfile;
+  String? get accountFullName => _userProfile?.fullName;
+  int? get accountFollowerCount => _userProfile?.followerCount;
+  int? get accountFollowingCount => _userProfile?.followingCount;
+  int? get accountMediaCount => _userProfile?.mediaCount;
   RelationshipReport? get relationshipReport =>
       _snapshot == null ? null : buildRelationshipReport(_snapshot!);
   RelationshipHistoryReport? get relationshipHistoryReport => _snapshot == null
@@ -248,6 +255,32 @@ class AppController extends ChangeNotifier {
       );
 
       return result;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
+  Future<InstagramUserProfile?> fetchUserProfile() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      final profile = await _storiesService.fetchUserProfile(
+        session: storedSession,
+        executePost: (uri, formData) => _browserTransport.executePost(uri: uri, formData: formData),
+      );
+
+      _userProfile = profile;
+      notifyListeners();
+      return profile;
     } catch (error) {
       final appError = _normalizeError(error);
       throw appError;

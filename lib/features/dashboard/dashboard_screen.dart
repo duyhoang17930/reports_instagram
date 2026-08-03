@@ -7,8 +7,46 @@ import '../../core/utils/date_time_formatters.dart';
 import '../../core/widgets/app_message_card.dart';
 import '../../core/widgets/summary_stat_card.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  bool _isLoadingProfile = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final controller = context.read<AppController>();
+    if (controller.userProfile != null) return;
+
+    setState(() => _isLoadingProfile = true);
+    try {
+      await controller.fetchUserProfile();
+    } catch (e) {
+      debugPrint('Failed to load profile: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingProfile = false);
+      }
+    }
+  }
+
+  String _formatCount(int count) {
+    if (count >= 1000000) {
+      return '${(count / 1000000).toStringAsFixed(1)}M';
+    } else if (count >= 1000) {
+      return '${(count / 1000).toStringAsFixed(1)}K';
+    }
+    return count.toString();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -16,49 +54,93 @@ class DashboardScreen extends StatelessWidget {
     final report = controller.relationshipReport;
     final historyReport = controller.relationshipHistoryReport;
     final username = controller.accountUsername;
+    final fullName = controller.accountFullName;
+    final profilePicUrl = controller.accountProfilePictureUrl;
+    final followerCount = controller.accountFollowerCount;
+    final followingCount = controller.accountFollowingCount;
+    final mediaCount = controller.accountMediaCount;
     final hasHistory = historyReport?.hasPreviousSnapshot == true;
 
     return RefreshIndicator(
-      onRefresh: controller.reloadLocalState,
+      onRefresh: () async {
+        await controller.reloadLocalState();
+        await _loadProfile();
+      },
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Row(
+              child: Column(
                 children: <Widget>[
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundImage:
-                        controller.accountProfilePictureUrl != null &&
-                            controller.accountProfilePictureUrl!.isNotEmpty
-                        ? NetworkImage(controller.accountProfilePictureUrl!)
-                        : null,
-                    child:
-                        controller.accountProfilePictureUrl == null ||
-                            controller.accountProfilePictureUrl!.isEmpty
-                        ? Text(
-                            (username ?? 'I').characters.first.toUpperCase(),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          )
-                        : null,
+                  Row(
+                    children: <Widget>[
+                      CircleAvatar(
+                        radius: 40,
+                        backgroundImage: profilePicUrl != null && profilePicUrl.isNotEmpty
+                            ? NetworkImage(profilePicUrl)
+                            : null,
+                        child: profilePicUrl == null || profilePicUrl.isEmpty
+                            ? Text(
+                                (username ?? 'I').characters.first.toUpperCase(),
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 24),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              username ?? 'Instagram account',
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            if (fullName != null && fullName.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                fullName,
+                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (_isLoadingProfile)
+                        const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          username ?? 'Instagram account',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Last sync: ${formatIsoDateTime(controller.snapshot?.createdAt)}',
-                        ),
-                      ],
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: <Widget>[
+                      _StatColumn(
+                        label: 'Posts',
+                        value: mediaCount != null ? _formatCount(mediaCount) : '—',
+                      ),
+                      _StatColumn(
+                        label: 'Followers',
+                        value: followerCount != null ? _formatCount(followerCount) : '—',
+                      ),
+                      _StatColumn(
+                        label: 'Following',
+                        value: followingCount != null ? _formatCount(followingCount) : '—',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Last sync: ${formatIsoDateTime(controller.snapshot?.createdAt)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -134,7 +216,7 @@ class DashboardScreen extends StatelessWidget {
                   icon: Icons.person_remove_alt_1_outlined,
                 ),
                 SummaryStatCard(
-                  label: 'You don’t follow back',
+                  label: "You don't follow back",
                   value: report.fans.length,
                   icon: Icons.favorite_border,
                 ),
@@ -159,7 +241,7 @@ class DashboardScreen extends StatelessWidget {
               icon: Icons.cloud_download_outlined,
               title: 'No local snapshot yet',
               message:
-                  'Tap “Sync now” to fetch followers and following, store the snapshot locally, and build your report catalog.',
+                  'Tap "Sync now" to fetch followers and following, store the snapshot locally, and build your report catalog.',
             )
           else if (!hasHistory)
             AppMessageCard(
@@ -205,7 +287,7 @@ class DashboardScreen extends StatelessWidget {
             description:
                 'Direct count from the Followers list returned by Instagram during your latest local sync.',
             detail: report == null
-                ? 'Run “Sync now” to collect your first local snapshot.'
+                ? 'Run "Sync now" to collect your first local snapshot.'
                 : 'Updated from the latest scan on this device.',
           ),
           const SizedBox(height: 12),
@@ -217,7 +299,7 @@ class DashboardScreen extends StatelessWidget {
             description:
                 'Direct count from the Following list returned by Instagram during your latest local sync.',
             detail: report == null
-                ? 'Run “Sync now” to collect your first local snapshot.'
+                ? 'Run "Sync now" to collect your first local snapshot.'
                 : 'Updated from the latest scan on this device.',
           ),
           const SizedBox(height: 24),
@@ -241,7 +323,7 @@ class DashboardScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _ReportCategoryCard(
-            title: 'You don’t follow back',
+            title: "You don't follow back",
             countLabel: _countLabel(report?.fans.length),
             statusLabel: 'Calculated locally',
             statusColor: Theme.of(context).colorScheme.tertiary,
@@ -383,7 +465,7 @@ class DashboardScreen extends StatelessWidget {
             description:
                 'The current sync does not collect reliable profile-visit, story-view, like, or comment histories for long-term reporting.',
             detail:
-                'Instagram does not expose a stable public report for these categories through this app’s current flow.',
+                "Instagram does not expose a stable public report for these categories through this app's current flow.",
           ),
           const SizedBox(height: 12),
           _ReportCategoryCard(
@@ -398,6 +480,34 @@ class DashboardScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StatColumn extends StatelessWidget {
+  const _StatColumn({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: <Widget>[
+        Text(
+          value,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
