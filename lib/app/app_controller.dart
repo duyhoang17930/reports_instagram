@@ -10,6 +10,8 @@ import '../features/instagram/instagram_models.dart';
 import '../features/instagram/instagram_sync_service.dart';
 import '../features/relationships/relationship_models.dart';
 import '../features/relationships/relationship_utils.dart';
+import '../features/stories/story_models.dart';
+import '../features/stories/stories_service.dart';
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -23,12 +25,14 @@ class AppController extends ChangeNotifier {
        _browserTransport = browserTransport,
        _syncService =
            syncService ??
-           InstagramSyncService(instagramClient: instagramClient);
+           InstagramSyncService(instagramClient: instagramClient),
+       _storiesService = StoriesService();
 
   final InstagramSessionStore _sessionStorage;
   final InstagramSnapshotStore _snapshotStorage;
   final InstagramBrowserTransport _browserTransport;
   final InstagramSyncService _syncService;
+  final StoriesService _storiesService;
 
   bool _isInitialized = false;
   bool _isAuthenticating = false;
@@ -208,6 +212,45 @@ class AppController extends ChangeNotifier {
       _isSyncing = false;
       _syncProgressMessage = null;
       notifyListeners();
+    }
+  }
+
+  Future<InstagramStoriesResult> fetchStories() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      // Get user IDs from following list
+      if (_snapshot == null) {
+        return const InstagramStoriesResult(stories: [], totalCount: 0);
+      }
+
+      final followingUserIds = _snapshot!.following
+          .map((user) => user.instagramUserId)
+          .take(50)
+          .toList();
+
+      if (followingUserIds.isEmpty) {
+        return const InstagramStoriesResult(stories: [], totalCount: 0);
+      }
+
+      final result = await _storiesService.fetchStoriesForUsers(
+        session: storedSession,
+        executeGet: _browserTransport.executeGet,
+        userIds: followingUserIds,
+      );
+
+      return result;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
     }
   }
 

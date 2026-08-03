@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../relationships/relationship_lists_screen.dart';
 import '../settings/settings_screen.dart';
+import '../stories/stories_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -16,6 +17,7 @@ class _HomeShellState extends State<HomeShell> {
 
   static const List<String> _titles = <String>[
     'Dashboard',
+    'Stories',
     'Relationships',
     'Settings',
   ];
@@ -30,6 +32,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _currentIndex,
         children: const <Widget>[
           DashboardScreen(),
+          StoriesScreen(),
           RelationshipListsScreen(),
           SettingsScreen(),
         ],
@@ -46,6 +49,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.dashboard_outlined),
             selectedIcon: Icon(Icons.dashboard),
             label: 'Dashboard',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: 'Stories',
           ),
           NavigationDestination(
             icon: Icon(Icons.people_outline),

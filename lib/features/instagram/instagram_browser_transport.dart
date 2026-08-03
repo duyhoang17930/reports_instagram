@@ -71,6 +71,21 @@ class InstagramBrowserTransport {
     );
   }
 
+  Future<InstagramTransportResponse> executePost({
+    required Uri uri,
+    required Map<String, String> formData,
+  }) async {
+    final controller = await _requireController();
+    return InstagramWebViewBridge.executePost(
+      controller: controller,
+      cookieManager: _cookieManager,
+      uri: uri,
+      formData: formData,
+      webAppId: _config.webAppId,
+      requestLabel: 'Instagram browser transport POST response',
+    );
+  }
+
   Future<void> clear() async {
     _completePendingLoadStop();
     await InstagramWebViewBridge.clearBrowserState(
@@ -327,6 +342,124 @@ class InstagramWebViewBridge {
     }
 
     return const InstagramBrowserIdentity();
+  }
+
+  static Future<InstagramTransportResponse> executePost({
+    required InAppWebViewController controller,
+    required CookieManager cookieManager,
+    required Uri uri,
+    required Map<String, String> formData,
+    required String webAppId,
+    String requestLabel = 'Instagram browser POST response',
+  }) async {
+    try {
+      // Convert form data to URL-encoded string
+      final formBody = formData.entries
+          .map((e) => '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}')
+          .join('&');
+
+      final result = await controller.callAsyncJavaScript(
+        functionBody: '''
+          const readCookie = (name) => {
+            const prefix = name + '=';
+            const cookie = document.cookie
+              .split('; ')
+              .find((entry) => entry.startsWith(prefix));
+            return cookie
+              ? decodeURIComponent(cookie.substring(prefix.length))
+              : '';
+          };
+
+          const response = await fetch(uri, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Accept': '*/*',
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'X-CSRFToken': readCookie('csrftoken'),
+              'X-IG-App-ID': webAppId,
+              'X-Requested-With': 'XMLHttpRequest',
+              'Origin': 'https://www.instagram.com',
+              'Referer': 'https://www.instagram.com/',
+            },
+            body: formBody,
+          });
+          const body = await response.text();
+          const headers = {};
+          response.headers.forEach((value, key) => {
+            headers[key.toLowerCase()] = value;
+          });
+
+          return {
+            statusCode: response.status,
+            body,
+            headers,
+          };
+        ''',
+        arguments: <String, dynamic>{
+          'uri': uri.toString(),
+          'formBody': formBody,
+          'webAppId': webAppId,
+        },
+      );
+
+      if (result == null) {
+        throw const AppException(
+          AppExceptionType.unknown,
+          'Instagram POST request returned no response from the WebView.',
+        );
+      }
+
+      final asyncError = _readString(result.error);
+      if (asyncError != null) {
+        throw AppException(
+          AppExceptionType.unknown,
+          'The Instagram POST request failed inside the WebView: $asyncError',
+        );
+      }
+
+      if (result.value is! Map) {
+        throw const AppException(
+          AppExceptionType.unknown,
+          'Instagram POST request returned an unexpected browser response.',
+        );
+      }
+
+      final payload = Map<String, dynamic>.from(result.value as Map);
+      final statusCode = _readInt(payload['statusCode']);
+      if (statusCode == null) {
+        throw const AppException(
+          AppExceptionType.unknown,
+          'Instagram POST request returned an invalid status code from the WebView.',
+        );
+      }
+
+      final cookieSnapshot = await readCookieSnapshot(
+        cookieManager: cookieManager,
+        controller: controller,
+      );
+      final response = InstagramTransportResponse(
+        statusCode: statusCode,
+        body: payload['body']?.toString() ?? '',
+        headers: _readStringMap(payload['headers']),
+        cookies: Map<String, String>.from(cookieSnapshot.cookies),
+      );
+      logDiagnostic(
+        '$requestLabel: '
+        'status=${response.statusCode} '
+        'cookies=${cookieSnapshot.presenceSummary}',
+      );
+      return response;
+    } on AppException {
+      rethrow;
+    } catch (error, stackTrace) {
+      throw AppException(
+        AppExceptionType.unknown,
+        'The app could not run the Instagram POST request inside the embedded browser.',
+        cause: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   static Future<InstagramTransportResponse> executeGet({
