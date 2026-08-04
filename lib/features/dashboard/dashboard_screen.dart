@@ -25,8 +25,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadProfile() async {
     final controller = context.read<AppController>();
-    // Prefer the wbloks about-this-account result, fall back to userProfile
-    if (controller.aboutThisAccountResult != null || controller.userProfile != null || controller.accountEditDataResult != null) return;
+    // Skip if data is already loaded from loading screen
+    if (controller.aboutThisAccountResult != null ||
+        controller.userProfile != null ||
+        controller.accountEditDataResult != null) {
+      setState(() => _isLoadingProfile = false);
+      return;
+    }
 
     setState(() => _isLoadingProfile = true);
     try {

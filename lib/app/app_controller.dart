@@ -48,6 +48,7 @@ class AppController extends ChangeNotifier {
   bool _isSyncing = false;
   bool _isAddingAccount = false;
   bool _isLoadingData = false;
+  int _dataLoadCount = 0;
   String? _loadingDataMessage;
   String? _syncProgressMessage;
   InstagramSession? _session;
@@ -72,6 +73,7 @@ class AppController extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   bool get isAddingAccount => _isAddingAccount;
   bool get isLoadingData => _isLoadingData;
+  int get dataLoadCount => _dataLoadCount;
   String? get loadingDataMessage => _loadingDataMessage;
   String? get syncProgressMessage => _syncProgressMessage;
   InstagramSession? get session => _session;
@@ -420,72 +422,86 @@ class AppController extends ChangeNotifier {
     try {
       final storedSession = await _sessionStorage.readSession();
       if (storedSession == null) {
+        debugPrint('loadAllData: No stored session found');
         _isLoadingData = false;
+        _dataLoadCount++;
         notifyListeners();
         return;
       }
 
-      await _browserTransport.ensureReadyForSession(storedSession);
+      debugPrint('loadAllData: Session found, userId=${storedSession.instagramUserId}, username=${storedSession.username}');
 
-      // Step 1: Load my story
-      _loadingDataMessage = 'Loading your story...';
+      await _browserTransport.ensureReadyForSession(storedSession);
+      debugPrint('loadAllData: Browser transport ready');
+
+      // Step 1: Sync first to get followers/following list
+      _loadingDataMessage = 'Loading followers data...';
       notifyListeners();
+      debugPrint('loadAllData: Syncing to get followers/following list...');
       try {
-        await fetchUserStory();
+        await syncNow();
+        debugPrint('loadAllData: Sync completed, followers=${_snapshot?.followers.length}, following=${_snapshot?.following.length}');
       } catch (e) {
-        debugPrint('Failed to load user story: $e');
+        debugPrint('loadAllData: Failed to sync: $e');
       }
 
-      // Step 2: Load following stories (only if we have following list)
+      // Step 2: Load following stories (now we have the following list)
       _loadingDataMessage = 'Loading following stories...';
       notifyListeners();
       try {
         if (_snapshot != null && _snapshot!.following.isNotEmpty) {
-          await fetchStories();
+          final result = await fetchStories();
+          debugPrint('loadAllData: Following stories loaded, count=${result.totalCount}');
+        } else {
+          debugPrint('loadAllData: No following list, skipping following stories');
         }
       } catch (e) {
-        debugPrint('Failed to load following stories: $e');
+        debugPrint('loadAllData: Failed to load following stories: $e');
       }
 
-      // Step 3: Load or sync followers/following
-      _loadingDataMessage = 'Loading followers data...';
-      notifyListeners();
-      if (_snapshot == null) {
-        // No snapshot yet, need to sync
-        try {
-          await syncNow();
-        } catch (e) {
-          debugPrint('Failed to sync: $e');
-        }
-      }
-
-      // Step 4: Load dashboard profile data
+      // Step 3: Load dashboard profile data
       _loadingDataMessage = 'Loading profile data...';
       notifyListeners();
       try {
-        await fetchUserProfile();
+        final profile = await fetchUserProfile();
+        debugPrint('loadAllData: User profile loaded, username=${profile?.username}');
       } catch (e) {
-        debugPrint('Failed to load user profile: $e');
+        debugPrint('loadAllData: Failed to load user profile: $e');
       }
 
       // Try to get account edit data
       try {
-        await fetchAccountEditData();
+        final editData = await fetchAccountEditData();
+        debugPrint('loadAllData: Account edit data loaded, username=${editData?.username}');
       } catch (e) {
-        debugPrint('Failed to load account edit data: $e');
+        debugPrint('loadAllData: Failed to load account edit data: $e');
       }
 
       // Try to get about this account
       try {
-        await fetchUserAboutThisAccount();
+        final aboutData = await fetchUserAboutThisAccount();
+        debugPrint('loadAllData: About this account loaded, username=${aboutData?.username}');
       } catch (e) {
-        debugPrint('Failed to load about this account: $e');
+        debugPrint('loadAllData: Failed to load about this account: $e');
       }
 
+      // Step 4: Load my story (has avatar and username)
+      _loadingDataMessage = 'Loading your story...';
+      notifyListeners();
+      try {
+        final result = await fetchUserStory();
+        debugPrint('loadAllData: User story loaded, stories count=${result.stories.length}');
+      } catch (e) {
+        debugPrint('loadAllData: Failed to load user story: $e');
+      }
+
+      debugPrint('loadAllData: Complete - userProfile=${_userProfile?.username}, snapshot=${_snapshot?.followers.length ?? 0}');
+
     } catch (e) {
-      debugPrint('Error loading all data: $e');
+      debugPrint('loadAllData: Error: $e');
     } finally {
       _isLoadingData = false;
+      _dataLoadCount++;
       _loadingDataMessage = null;
       notifyListeners();
     }
@@ -552,6 +568,33 @@ class AppController extends ChangeNotifier {
       );
 
       _userProfile = profile;
+
+      // Update session with username from profile if needed
+      if (profile.username != null && profile.username!.isNotEmpty) {
+        final currentSession = await _sessionStorage.readSession();
+        if (currentSession != null && currentSession.username != profile.username) {
+          final updatedSession = InstagramSession(
+            cookies: currentSession.cookies,
+            instagramUserId: currentSession.instagramUserId,
+            username: profile.username,
+            profilePictureUrl: profile.profilePicUrl ?? currentSession.profilePictureUrl,
+            browserUserAgent: currentSession.browserUserAgent,
+            secChUa: currentSession.secChUa,
+            secChUaMobile: currentSession.secChUaMobile,
+            secChUaPlatform: currentSession.secChUaPlatform,
+            xIgWwwClaim: currentSession.xIgWwwClaim,
+            xWebSessionId: currentSession.xWebSessionId,
+            fbDtsg: currentSession.fbDtsg,
+            jazoest: currentSession.jazoest,
+            lsd: currentSession.lsd,
+            capturedAt: currentSession.capturedAt,
+            lastValidatedAt: currentSession.lastValidatedAt,
+          );
+          await _sessionStorage.saveSession(updatedSession);
+          _session = updatedSession;
+        }
+      }
+
       notifyListeners();
       return profile;
     } catch (error) {
@@ -668,6 +711,33 @@ class AppController extends ChangeNotifier {
           );
           // Save to local storage
           await _profileStorage.saveProfile(_userProfile!);
+
+          // Update session with username from story if needed
+          if (story.username.isNotEmpty) {
+            final currentSession = await _sessionStorage.readSession();
+            if (currentSession != null && currentSession.username != story.username) {
+              final updatedSession = InstagramSession(
+                cookies: currentSession.cookies,
+                instagramUserId: currentSession.instagramUserId,
+                username: story.username,
+                profilePictureUrl: story.profilePictureUrl ?? currentSession.profilePictureUrl,
+                browserUserAgent: currentSession.browserUserAgent,
+                secChUa: currentSession.secChUa,
+                secChUaMobile: currentSession.secChUaMobile,
+                secChUaPlatform: currentSession.secChUaPlatform,
+                xIgWwwClaim: currentSession.xIgWwwClaim,
+                xWebSessionId: currentSession.xWebSessionId,
+                fbDtsg: currentSession.fbDtsg,
+                jazoest: currentSession.jazoest,
+                lsd: currentSession.lsd,
+                capturedAt: currentSession.capturedAt,
+                lastValidatedAt: currentSession.lastValidatedAt,
+              );
+              await _sessionStorage.saveSession(updatedSession);
+              _session = updatedSession;
+            }
+          }
+
           notifyListeners();
           debugPrint('Saved user profile from story: username=${story.username}, avatar=${story.profilePictureUrl}');
         }
@@ -806,6 +876,17 @@ class AppController extends ChangeNotifier {
 
       // Read the new session - this will update the legacy key
       final newSession = await _sessionStorage.readSession();
+
+      // Clear old snapshot and profile data for the new account
+      await _snapshotStorage.clearSnapshot();
+      await _profileStorage.clearProfile();
+      _snapshot = null;
+      _snapshotHistory = const InstagramRelationshipSnapshotHistory(
+        snapshots: <InstagramRelationshipSnapshot>[],
+      );
+      _userProfile = null;
+      _aboutThisAccountResult = null;
+      _accountEditDataResult = null;
 
       // Load accounts list
       _accounts = await _sessionStorage.readAccounts();

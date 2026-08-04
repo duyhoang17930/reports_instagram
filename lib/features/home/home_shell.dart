@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../app/app_controller.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../relationships/relationship_lists_screen.dart';
 import '../settings/settings_screen.dart';
@@ -24,6 +26,9 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // Watch the controller to rebuild when data changes
+    context.watch<AppController>();
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_currentIndex]),

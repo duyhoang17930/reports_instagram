@@ -11,18 +11,34 @@ class LoadingScreen extends StatefulWidget {
 }
 
 class _LoadingScreenState extends State<LoadingScreen> {
+  bool _hasStartedLoading = false;
+
   @override
   void initState() {
     super.initState();
     // Start loading data when screen appears
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<AppController>().loadAllData();
+      _startLoading();
     });
+  }
+
+  void _startLoading() {
+    if (!_hasStartedLoading) {
+      _hasStartedLoading = true;
+      context.read<AppController>().loadAllData();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
+
+    // If loading is complete, show done state briefly then let parent handle navigation
+    if (!_hasStartedLoading) {
+      return const SizedBox.shrink();
+    }
+
+    final isLoading = controller.isLoadingData;
 
     return Scaffold(
       body: SafeArea(
@@ -32,15 +48,22 @@ class _LoadingScreenState extends State<LoadingScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                const CircularProgressIndicator(),
+                if (isLoading)
+                  const CircularProgressIndicator()
+                else
+                  const Icon(
+                    Icons.check_circle,
+                    size: 64,
+                    color: Colors.green,
+                  ),
                 const SizedBox(height: 24),
                 Text(
-                  'Loading your data...',
+                  isLoading ? 'Loading your data...' : 'Loading complete!',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  controller.loadingDataMessage ?? 'Please wait',
+                  controller.loadingDataMessage ?? (isLoading ? 'Please wait' : 'All data loaded'),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: Theme.of(context).colorScheme.secondary,
                       ),
@@ -51,7 +74,7 @@ class _LoadingScreenState extends State<LoadingScreen> {
                 _buildProgressStep(
                   context,
                   'Your story',
-                  controller.loadingDataMessage == 'Loading your story...',
+                  controller.loadingDataMessage == 'Loading your story...' || (!isLoading && controller.userProfile != null),
                 ),
                 _buildProgressStep(
                   context,
@@ -61,13 +84,22 @@ class _LoadingScreenState extends State<LoadingScreen> {
                 _buildProgressStep(
                   context,
                   'Followers data',
-                  controller.loadingDataMessage == 'Loading followers data...',
+                  controller.loadingDataMessage == 'Loading followers data...' || (!isLoading && controller.snapshot != null),
                 ),
                 _buildProgressStep(
                   context,
                   'Profile data',
-                  controller.loadingDataMessage == 'Loading profile data...',
+                  controller.loadingDataMessage == 'Loading profile data...' || (!isLoading && controller.aboutThisAccountResult != null),
                 ),
+                const SizedBox(height: 32),
+                if (!isLoading)
+                  Text(
+                    'Welcome back!',
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: Colors.green,
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
               ],
             ),
           ),
