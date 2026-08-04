@@ -7,6 +7,12 @@ class InstagramRelationshipSnapshot {
     required this.followers,
     required this.following,
     required this.createdAt,
+    this.followersGained = const [],
+    this.followersLost = const [],
+    this.restrictedAccounts = const [],
+    this.unRestrictedAccounts = const [],
+    this.deletedAccounts = const [],
+    this.reactivatedAccounts = const [],
   });
 
   final String accountInstagramUserId;
@@ -14,6 +20,12 @@ class InstagramRelationshipSnapshot {
   final List<InstagramRelationshipUser> followers;
   final List<InstagramRelationshipUser> following;
   final String createdAt;
+  final List<InstagramRelationshipUser> followersGained;
+  final List<InstagramRelationshipUser> followersLost;
+  final List<InstagramRelationshipUser> restrictedAccounts;
+  final List<InstagramRelationshipUser> unRestrictedAccounts;
+  final List<InstagramRelationshipUser> deletedAccounts;
+  final List<InstagramRelationshipUser> reactivatedAccounts;
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
@@ -22,6 +34,12 @@ class InstagramRelationshipSnapshot {
       'followers': followers.map((user) => user.toJson()).toList(),
       'following': following.map((user) => user.toJson()).toList(),
       'createdAt': createdAt,
+      'followersGained': followersGained.map((user) => user.toJson()).toList(),
+      'followersLost': followersLost.map((user) => user.toJson()).toList(),
+      'restrictedAccounts': restrictedAccounts.map((user) => user.toJson()).toList(),
+      'unRestrictedAccounts': unRestrictedAccounts.map((user) => user.toJson()).toList(),
+      'deletedAccounts': deletedAccounts.map((user) => user.toJson()).toList(),
+      'reactivatedAccounts': reactivatedAccounts.map((user) => user.toJson()).toList(),
     };
   }
 
@@ -33,6 +51,12 @@ class InstagramRelationshipSnapshot {
       following: _readUsers(json['following']),
       createdAt:
           json['createdAt']?.toString() ?? DateTime.now().toIso8601String(),
+      followersGained: _readUsers(json['followersGained']),
+      followersLost: _readUsers(json['followersLost']),
+      restrictedAccounts: _readUsers(json['restrictedAccounts']),
+      unRestrictedAccounts: _readUsers(json['unRestrictedAccounts']),
+      deletedAccounts: _readUsers(json['deletedAccounts']),
+      reactivatedAccounts: _readUsers(json['reactivatedAccounts']),
     );
   }
 
@@ -150,6 +174,10 @@ class RelationshipHistoryReport {
     required this.lostFollowers,
     required this.newFollowing,
     required this.lostFollowing,
+    required this.restrictedAccounts,
+    required this.unrestrictedAccounts,
+    required this.deletedAccounts,
+    required this.reactivatedAccounts,
     required this.latestSnapshotCreatedAt,
     required this.previousSnapshotCreatedAt,
   });
@@ -158,6 +186,10 @@ class RelationshipHistoryReport {
   final List<InstagramRelationshipUser> lostFollowers;
   final List<InstagramRelationshipUser> newFollowing;
   final List<InstagramRelationshipUser> lostFollowing;
+  final List<InstagramRelationshipUser> restrictedAccounts;
+  final List<InstagramRelationshipUser> unrestrictedAccounts;
+  final List<InstagramRelationshipUser> deletedAccounts;
+  final List<InstagramRelationshipUser> reactivatedAccounts;
   final String latestSnapshotCreatedAt;
   final String? previousSnapshotCreatedAt;
 

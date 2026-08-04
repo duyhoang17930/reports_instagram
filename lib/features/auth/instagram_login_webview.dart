@@ -331,25 +331,64 @@ class _InstagramLoginWebViewPageState extends State<InstagramLoginWebViewPage> {
     }
 
     // Get username from URL or page
-    final username = _extractUsername(_lastVisitedUrl?.toString() ?? '');
+    var username = _extractUsername(_lastVisitedUrl?.toString() ?? '');
 
     // Try to get username from page if not from URL
     if (username == null) {
       try {
         final usernameResult = await controller.evaluateJavascript(source: r'''
           (() => {
-            const meta = document.querySelector('meta[property="og:title"]');
-            if (meta && meta.content) return meta.content;
-            const usernameEl = document.querySelector('span[class*="username"]');
-            if (usernameEl) return usernameEl.textContent;
+            // Try to get username from various sources
+            // 1. From header username element
+            const headerUsername = document.querySelector('header a[href*="/"]');
+            if (headerUsername) {
+              const href = headerUsername.getAttribute('href');
+              if (href && href !== '/') {
+                return href.replace('/', '');
+              }
+            }
+            // 2. From the page's data
+            const scripts = document.querySelectorAll('script[type="application/json"]');
+            for (const script of scripts) {
+              try {
+                const data = JSON.parse(script.textContent);
+                if (data?.data?.user?.username) return data.data.user.username;
+                if (data?.data?.viewer?.username) return data.data.viewer.username;
+              } catch(e) {}
+            }
+            // 3. Try from __INITIAL_DATA__
+            try {
+              if (window.__INITIAL_DATA__) {
+                const data = window.__INITIAL_DATA__;
+                if (data?.data?.user?.username) return data.data.user.username;
+              }
+            } catch(e) {}
+            // 4. Try from the page body data
+            const bodyData = document.body.getAttribute('data-json');
+            if (bodyData) {
+              try {
+                const data = JSON.parse(bodyData);
+                if (data?.user?.username) return data.user.username;
+              } catch(e) {}
+            }
             return null;
           })();
         ''');
         if (usernameResult != null && usernameResult.isNotEmpty && usernameResult != 'null') {
-          _logDiagnostic('Username from page: $usernameResult');
+          username = usernameResult;
+          _logDiagnostic('Username from page: $username');
         }
       } catch (e) {
         _logDiagnostic('Failed to get username from page: $e');
+      }
+    }
+
+    // If still no username, try to extract from cookies (ds_user_id)
+    if (username == null) {
+      final dsUserId = cookieSnapshot.cookies['ds_user_id'];
+      if (dsUserId != null) {
+        // We can't get username from ds_user_id alone, so log this
+        _logDiagnostic('Could not extract username, using userId: $dsUserId');
       }
     }
 

@@ -108,7 +108,11 @@ class InstagramLoginScreen extends StatelessWidget {
     switch (result.status) {
       case InstagramLoginResultStatus.success:
         try {
-          await controller.completeLogin(result.session!);
+          if (controller.isAddingAccount) {
+            await controller.finishAddingAccount(result.session!);
+          } else {
+            await controller.completeLogin(result.session!);
+          }
         } catch (error) {
           if (error is AppException) {
             controller.registerLoginIssue(error);
@@ -120,11 +124,26 @@ class InstagramLoginScreen extends StatelessWidget {
         }
         break;
       case InstagramLoginResultStatus.canceled:
+        // If canceled during add account, restore previous session
+        if (controller.isAddingAccount) {
+          await controller.cancelAddingAccount();
+        }
+        controller.registerLoginIssue(
+          const AppException(
+            AppExceptionType.userCanceledLogin,
+            'Login was canceled.',
+          ),
+        );
+        break;
       case InstagramLoginResultStatus.challengeRequired:
       case InstagramLoginResultStatus.checkpointRequired:
       case InstagramLoginResultStatus.consentRequired:
       case InstagramLoginResultStatus.twoFactorIncomplete:
       case InstagramLoginResultStatus.error:
+        // If failed during add account, restore previous session
+        if (controller.isAddingAccount) {
+          await controller.cancelAddingAccount();
+        }
         controller.registerLoginIssue(
           result.error ??
               const AppException(

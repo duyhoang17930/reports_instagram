@@ -496,6 +496,34 @@ class _FakeSessionStore implements InstagramSessionStore {
   Future<void> saveSession(InstagramSession session) async {
     this.session = session;
   }
+
+  @override
+  Future<List<InstagramSession>> readAccounts() async {
+    return session != null ? [session!] : [];
+  }
+
+  @override
+  Future<void> saveAccount(InstagramSession session) async {
+    this.session = session;
+  }
+
+  @override
+  Future<void> removeAccount(String username) async {
+    session = null;
+  }
+
+  @override
+  Future<void> setActiveAccount(String username) async {}
+
+  @override
+  Future<String?> getActiveUsername() async {
+    return session?.username;
+  }
+
+  @override
+  Future<void> clearAllAccounts() async {
+    session = null;
+  }
 }
 
 class _FakeHttpClient extends http.BaseClient {

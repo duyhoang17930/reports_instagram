@@ -55,7 +55,7 @@ class _AppRoot extends StatelessWidget {
           ),
         ),
       );
-    } else if (!controller.isSignedIn) {
+    } else if (!controller.isSignedIn || controller.isAddingAccount) {
       child = const InstagramLoginScreen();
     } else {
       child = const HomeShell();

@@ -4,6 +4,7 @@ import '../core/errors/app_exception.dart';
 import '../core/storage/instagram_session_storage.dart';
 import '../core/storage/instagram_profile_storage.dart';
 import '../core/storage/instagram_snapshot_storage.dart';
+import '../core/storage/app_settings_storage.dart';
 import '../core/utils/platform_support.dart';
 import '../features/instagram/instagram_browser_transport.dart';
 import '../features/instagram/instagram_client.dart';
@@ -22,11 +23,13 @@ class AppController extends ChangeNotifier {
     required InstagramProfileStore profileStorage,
     required InstagramClient instagramClient,
     required InstagramBrowserTransport browserTransport,
+    required AppSettingsStore settingsStorage,
     InstagramSyncService? syncService,
   }) : _sessionStorage = sessionStorage,
        _snapshotStorage = snapshotStorage,
        _profileStorage = profileStorage,
        _browserTransport = browserTransport,
+       _settingsStorage = settingsStorage,
        _syncService =
            syncService ??
            InstagramSyncService(instagramClient: instagramClient),
@@ -36,12 +39,14 @@ class AppController extends ChangeNotifier {
   final InstagramSnapshotStore _snapshotStorage;
   final InstagramProfileStore _profileStorage;
   final InstagramBrowserTransport _browserTransport;
+  final AppSettingsStore _settingsStorage;
   final InstagramSyncService _syncService;
   final StoriesService _storiesService;
 
   bool _isInitialized = false;
   bool _isAuthenticating = false;
   bool _isSyncing = false;
+  bool _isAddingAccount = false;
   String? _syncProgressMessage;
   InstagramSession? _session;
   InstagramRelationshipSnapshotHistory _snapshotHistory =
@@ -56,11 +61,14 @@ class AppController extends ChangeNotifier {
   AboutThisAccountResult? _aboutThisAccountResult;
   AccountEditDataResult? _accountEditDataResult;
   String? _pageProfilePictureUrl;
+  List<InstagramSession> _accounts = [];
+  AppSettings _settings = const AppSettings(userId: '');
 
   bool get isInitialized => _isInitialized;
   bool get isSupportedPlatform => PlatformSupport.isMobile;
   bool get isAuthenticating => _isAuthenticating;
   bool get isSyncing => _isSyncing;
+  bool get isAddingAccount => _isAddingAccount;
   String? get syncProgressMessage => _syncProgressMessage;
   InstagramSession? get session => _session;
   InstagramRelationshipSnapshot? get snapshot => _snapshot;
@@ -170,10 +178,28 @@ class AppController extends ChangeNotifier {
       _snapshot == null ? null : buildRelationshipReport(_snapshot!);
   RelationshipHistoryReport? get relationshipHistoryReport => _snapshot == null
       ? null
-      : buildRelationshipHistoryReport(
-          latestSnapshot: _snapshot!,
-          previousSnapshot: _snapshotHistory.previous,
-        );
+      : _buildFilteredHistoryReport();
+
+  RelationshipHistoryReport? _buildFilteredHistoryReport() {
+    final report = buildRelationshipHistoryReport(
+      latestSnapshot: _snapshot!,
+      previousSnapshot: _snapshotHistory.previous,
+    );
+
+    // Apply history settings filters
+    return RelationshipHistoryReport(
+      newFollowers: _settings.followersHistoryEnabled ? report.newFollowers : const [],
+      lostFollowers: _settings.followersHistoryEnabled ? report.lostFollowers : const [],
+      newFollowing: _settings.followingHistoryEnabled ? report.newFollowing : const [],
+      lostFollowing: _settings.followingHistoryEnabled ? report.lostFollowing : const [],
+      restrictedAccounts: _settings.restrictedAccountsHistoryEnabled ? report.restrictedAccounts : const [],
+      unrestrictedAccounts: _settings.restrictedAccountsHistoryEnabled ? report.unrestrictedAccounts : const [],
+      deletedAccounts: _settings.deletedAccountsHistoryEnabled ? report.deletedAccounts : const [],
+      reactivatedAccounts: _settings.deletedAccountsHistoryEnabled ? report.reactivatedAccounts : const [],
+      latestSnapshotCreatedAt: report.latestSnapshotCreatedAt,
+      previousSnapshotCreatedAt: report.previousSnapshotCreatedAt,
+    );
+  }
 
   String get sessionStatusLabel {
     switch (_sessionStatus) {
@@ -187,6 +213,18 @@ class AppController extends ChangeNotifier {
         return 'Expired';
     }
   }
+
+  // Account management
+  List<InstagramSession> get accounts => _accounts;
+  String? get activeUsername => _session?.username;
+  AppSettings get settings => _settings;
+
+  // History toggle getters
+  bool get followersHistoryEnabled => _settings.followersHistoryEnabled;
+  bool get followingHistoryEnabled => _settings.followingHistoryEnabled;
+  bool get restrictedAccountsHistoryEnabled => _settings.restrictedAccountsHistoryEnabled;
+  bool get deletedAccountsHistoryEnabled => _settings.deletedAccountsHistoryEnabled;
+  String get userId => _settings.userId;
 
   Future<void> initialize() async {
     if (!isSupportedPlatform) {
@@ -205,6 +243,10 @@ class AppController extends ChangeNotifier {
           : InstagramSessionStatus.unknown;
       // Load user profile from storage
       _userProfile = await _profileStorage.readProfile();
+      // Load accounts
+      _accounts = await _sessionStorage.readAccounts();
+      // Load app settings
+      _settings = await _settingsStorage.readSettings();
     } catch (error) {
       _authError = _normalizeError(error);
       _sessionStatus = InstagramSessionStatus.missing;
@@ -245,6 +287,8 @@ class AppController extends ChangeNotifier {
       _session = session;
       _sessionStatus = InstagramSessionStatus.unknown;
       _syncError = null;
+      // Reload accounts list
+      _accounts = await _sessionStorage.readAccounts();
     } catch (error) {
       _session = null;
       final appError = _normalizeError(error);
@@ -302,7 +346,35 @@ class AppController extends ChangeNotifier {
       await _snapshotStorage.saveSnapshot(snapshot);
       _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
       _snapshot = _snapshotHistory.latest;
+
+      // Update session with username from snapshot if needed
+      if (snapshot.username != null && snapshot.username!.isNotEmpty) {
+        final currentSession = await _sessionStorage.readSession();
+        if (currentSession != null && currentSession.username != snapshot.username) {
+          // Update session with the username from snapshot
+          final updatedSession = InstagramSession(
+            cookies: currentSession.cookies,
+            instagramUserId: currentSession.instagramUserId,
+            username: snapshot.username,
+            profilePictureUrl: currentSession.profilePictureUrl,
+            browserUserAgent: currentSession.browserUserAgent,
+            secChUa: currentSession.secChUa,
+            secChUaMobile: currentSession.secChUaMobile,
+            secChUaPlatform: currentSession.secChUaPlatform,
+            xIgWwwClaim: currentSession.xIgWwwClaim,
+            xWebSessionId: currentSession.xWebSessionId,
+            fbDtsg: currentSession.fbDtsg,
+            jazoest: currentSession.jazoest,
+            lsd: currentSession.lsd,
+            capturedAt: currentSession.capturedAt,
+            lastValidatedAt: currentSession.lastValidatedAt,
+          );
+          await _sessionStorage.saveSession(updatedSession);
+        }
+      }
+
       _session = await _sessionStorage.readSession();
+      _accounts = await _sessionStorage.readAccounts();
       _sessionStatus = InstagramSessionStatus.valid;
     } catch (error) {
       final appError = _normalizeError(error);
@@ -610,6 +682,199 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteAllLocalData() async {
     await disconnectInstagram();
+  }
+
+  /// Clear all stored accounts and start fresh
+  Future<void> clearAllAccounts() async {
+    try {
+      await _sessionStorage.clearAllAccounts();
+      _session = null;
+      _accounts = [];
+      _sessionStatus = InstagramSessionStatus.missing;
+      notifyListeners();
+    } catch (error) {
+      _authError = _normalizeError(error);
+      notifyListeners();
+    }
+  }
+
+  // Account management methods
+  Future<void> switchAccount(String identifier) async {
+    try {
+      // Set the new active account
+      await _sessionStorage.setActiveAccount(identifier);
+
+      // Read the new session - this will update the legacy key
+      final newSession = await _sessionStorage.readSession();
+
+      // Load accounts list
+      _accounts = await _sessionStorage.readAccounts();
+
+      _session = newSession;
+
+      if (_session == null) {
+        _sessionStatus = InstagramSessionStatus.missing;
+      } else if (_sessionStatus == InstagramSessionStatus.missing) {
+        _sessionStatus = InstagramSessionStatus.unknown;
+      }
+
+      notifyListeners();
+    } catch (error) {
+      _authError = _normalizeError(error);
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeAccount(String username) async {
+    try {
+      await _sessionStorage.removeAccount(username);
+      _accounts = await _sessionStorage.readAccounts();
+
+      // If removing the active account, switch to another or clear
+      if (_session?.username == username) {
+        if (_accounts.isNotEmpty) {
+          final anotherAccount = _accounts.first;
+          await _sessionStorage.setActiveAccount(anotherAccount.username ?? 'unknown');
+          await reloadLocalState();
+        } else {
+          await disconnectInstagram();
+        }
+      }
+    } catch (error) {
+      _authError = _normalizeError(error);
+      notifyListeners();
+    }
+  }
+
+  Future<void> logOut() async {
+    await removeAccount(_session?.username ?? '');
+  }
+
+  /// Start the process of adding a new account while keeping the current session
+  Future<void> startAddingAccount() async {
+    _isAddingAccount = true;
+    // Clear current session temporarily to show login screen
+    _session = null;
+    _sessionStatus = InstagramSessionStatus.missing;
+    notifyListeners();
+  }
+
+  /// Called after login completes to restore multi-account state
+  Future<void> finishAddingAccount(InstagramSession newSession) async {
+    _isAddingAccount = false;
+
+    // Save the new session to storage
+    await _sessionStorage.saveSession(newSession);
+
+    // Clear old snapshot data since it's from a different account
+    await _snapshotStorage.clearSnapshot();
+    _snapshot = null;
+    _snapshotHistory = const InstagramRelationshipSnapshotHistory(
+      snapshots: <InstagramRelationshipSnapshot>[],
+    );
+
+    // Clear old profile data
+    await _profileStorage.clearProfile();
+    _userProfile = null;
+
+    _session = newSession;
+    _sessionStatus = InstagramSessionStatus.valid;
+
+    // Reload accounts list
+    _accounts = await _sessionStorage.readAccounts();
+
+    notifyListeners();
+  }
+
+  /// Cancel adding account and restore previous session
+  Future<void> cancelAddingAccount() async {
+    _isAddingAccount = false;
+    await reloadLocalState();
+  }
+
+  // Settings methods
+  Future<void> updateSettings(AppSettings newSettings) async {
+    try {
+      await _settingsStorage.saveSettings(newSettings);
+      _settings = newSettings;
+      notifyListeners();
+    } catch (error) {
+      _syncError = _normalizeError(error);
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleFollowersHistory(bool enabled) async {
+    await updateSettings(_settings.copyWith(followersHistoryEnabled: enabled));
+  }
+
+  Future<void> toggleFollowingHistory(bool enabled) async {
+    await updateSettings(_settings.copyWith(followingHistoryEnabled: enabled));
+  }
+
+  Future<void> toggleRestrictedAccountsHistory(bool enabled) async {
+    await updateSettings(_settings.copyWith(restrictedAccountsHistoryEnabled: enabled));
+  }
+
+  Future<void> toggleDeletedAccountsHistory(bool enabled) async {
+    await updateSettings(_settings.copyWith(deletedAccountsHistoryEnabled: enabled));
+  }
+
+  // Clear followers gained/lost lists
+  Future<void> clearFollowersGainedList() async {
+    try {
+      // Create a new snapshot without followers gained
+      if (_snapshot != null) {
+        final clearedSnapshot = InstagramRelationshipSnapshot(
+          username: _snapshot!.username,
+          accountInstagramUserId: _snapshot!.accountInstagramUserId,
+          followers: _snapshot!.followers,
+          following: _snapshot!.following,
+          restrictedAccounts: _snapshot!.restrictedAccounts,
+          unRestrictedAccounts: _snapshot!.unRestrictedAccounts,
+          deletedAccounts: _snapshot!.deletedAccounts,
+          reactivatedAccounts: _snapshot!.reactivatedAccounts,
+          createdAt: _snapshot!.createdAt,
+          followersGained: const [],
+          followersLost: const [],
+        );
+        await _snapshotStorage.saveSnapshot(clearedSnapshot);
+        _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
+        _snapshot = _snapshotHistory.latest;
+        notifyListeners();
+      }
+    } catch (error) {
+      _syncError = _normalizeError(error);
+      notifyListeners();
+    }
+  }
+
+  Future<void> clearFollowersLostList() async {
+    try {
+      // Create a new snapshot without followers lost
+      if (_snapshot != null) {
+        final clearedSnapshot = InstagramRelationshipSnapshot(
+          username: _snapshot!.username,
+          accountInstagramUserId: _snapshot!.accountInstagramUserId,
+          followers: _snapshot!.followers,
+          following: _snapshot!.following,
+          restrictedAccounts: _snapshot!.restrictedAccounts,
+          unRestrictedAccounts: _snapshot!.unRestrictedAccounts,
+          deletedAccounts: _snapshot!.deletedAccounts,
+          reactivatedAccounts: _snapshot!.reactivatedAccounts,
+          createdAt: _snapshot!.createdAt,
+          followersGained: _snapshot!.followersGained,
+          followersLost: const [],
+        );
+        await _snapshotStorage.saveSnapshot(clearedSnapshot);
+        _snapshotHistory = await _snapshotStorage.readSnapshotHistory();
+        _snapshot = _snapshotHistory.latest;
+        notifyListeners();
+      }
+    } catch (error) {
+      _syncError = _normalizeError(error);
+      notifyListeners();
+    }
   }
 
   AppException _normalizeError(Object error) {

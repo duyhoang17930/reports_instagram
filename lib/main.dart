@@ -6,6 +6,7 @@ import 'app/follower_reports_app.dart';
 import 'core/storage/instagram_session_storage.dart';
 import 'core/storage/instagram_snapshot_storage.dart';
 import 'core/storage/instagram_profile_storage.dart';
+import 'core/storage/app_settings_storage.dart';
 import 'features/instagram/instagram_browser_transport.dart';
 import 'features/instagram/instagram_client.dart';
 
@@ -15,6 +16,7 @@ void main() {
   final sessionStorage = InstagramSessionStorage();
   final snapshotStorage = InstagramSnapshotStorage();
   final profileStorage = InstagramProfileStorage();
+  final settingsStorage = AppSettingsStorage();
   final browserTransport = InstagramBrowserTransport();
   final instagramClient = InstagramClient(sessionStorage: sessionStorage);
   final appController = AppController(
@@ -23,6 +25,7 @@ void main() {
     profileStorage: profileStorage,
     instagramClient: instagramClient,
     browserTransport: browserTransport,
+    settingsStorage: settingsStorage,
   )..initialize();
 
   runApp(

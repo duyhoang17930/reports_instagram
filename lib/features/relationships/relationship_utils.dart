@@ -126,6 +126,10 @@ RelationshipHistoryReport buildRelationshipHistoryReport({
       lostFollowers: const <InstagramRelationshipUser>[],
       newFollowing: const <InstagramRelationshipUser>[],
       lostFollowing: const <InstagramRelationshipUser>[],
+      restrictedAccounts: const <InstagramRelationshipUser>[],
+      unrestrictedAccounts: const <InstagramRelationshipUser>[],
+      deletedAccounts: const <InstagramRelationshipUser>[],
+      reactivatedAccounts: const <InstagramRelationshipUser>[],
       latestSnapshotCreatedAt: latestSnapshot.createdAt,
       previousSnapshotCreatedAt: null,
     );
@@ -153,6 +157,12 @@ RelationshipHistoryReport buildRelationshipHistoryReport({
       latestFollowing: latestFollowing,
       previousFollowing: previousFollowing,
     ),
+    // Restricted/unrestricted accounts - from snapshot history
+    restrictedAccounts: latestSnapshot.restrictedAccounts,
+    unrestrictedAccounts: latestSnapshot.unRestrictedAccounts,
+    // Deleted/reactived accounts - from snapshot history
+    deletedAccounts: latestSnapshot.deletedAccounts,
+    reactivatedAccounts: latestSnapshot.reactivatedAccounts,
     latestSnapshotCreatedAt: latestSnapshot.createdAt,
     previousSnapshotCreatedAt: previousSnapshot.createdAt,
   );
