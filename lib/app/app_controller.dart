@@ -254,6 +254,10 @@ class AppController extends ChangeNotifier {
       // Load app settings
       _settings = await _settingsStorage.readSettings();
 
+      // Mark as initialized first, so UI can show loading screen
+      _isInitialized = true;
+      notifyListeners();
+
       // If we have a session, load all data
       if (_session != null) {
         await loadAllData();
@@ -261,7 +265,6 @@ class AppController extends ChangeNotifier {
     } catch (error) {
       _authError = _normalizeError(error);
       _sessionStatus = InstagramSessionStatus.missing;
-    } finally {
       _isInitialized = true;
       notifyListeners();
     }
