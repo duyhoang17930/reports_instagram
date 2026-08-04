@@ -10,6 +10,9 @@ class InstagramSession {
     this.secChUaPlatform,
     this.xIgWwwClaim,
     this.xWebSessionId,
+    this.fbDtsg,
+    this.jazoest,
+    this.lsd,
     DateTime? capturedAt,
     this.lastValidatedAt,
   }) : capturedAt = capturedAt ?? DateTime.now();
@@ -24,6 +27,9 @@ class InstagramSession {
   final String? secChUaPlatform;
   final String? xIgWwwClaim;
   final String? xWebSessionId;
+  final String? fbDtsg;
+  final String? jazoest;
+  final String? lsd;
   final DateTime capturedAt;
   final DateTime? lastValidatedAt;
 
@@ -106,6 +112,12 @@ class InstagramSession {
     bool clearXIgWwwClaim = false,
     String? xWebSessionId,
     bool clearXWebSessionId = false,
+    String? fbDtsg,
+    bool clearFbDtsg = false,
+    String? jazoest,
+    bool clearJazoest = false,
+    String? lsd,
+    bool clearLsd = false,
     DateTime? capturedAt,
     DateTime? lastValidatedAt,
   }) {
@@ -130,6 +142,9 @@ class InstagramSession {
       xWebSessionId: clearXWebSessionId
           ? null
           : xWebSessionId ?? this.xWebSessionId,
+      fbDtsg: clearFbDtsg ? null : fbDtsg ?? this.fbDtsg,
+      jazoest: clearJazoest ? null : jazoest ?? this.jazoest,
+      lsd: clearLsd ? null : lsd ?? this.lsd,
       capturedAt: capturedAt ?? this.capturedAt,
       lastValidatedAt: lastValidatedAt ?? this.lastValidatedAt,
     );
@@ -147,6 +162,9 @@ class InstagramSession {
       'secChUaPlatform': secChUaPlatform,
       'xIgWwwClaim': xIgWwwClaim,
       'xWebSessionId': xWebSessionId,
+      'fbDtsg': fbDtsg,
+      'jazoest': jazoest,
+      'lsd': lsd,
       'capturedAt': capturedAt.toIso8601String(),
       'lastValidatedAt': lastValidatedAt?.toIso8601String(),
     };
@@ -168,6 +186,9 @@ class InstagramSession {
       secChUaPlatform: json['secChUaPlatform']?.toString(),
       xIgWwwClaim: json['xIgWwwClaim']?.toString(),
       xWebSessionId: json['xWebSessionId']?.toString(),
+      fbDtsg: json['fbDtsg']?.toString(),
+      jazoest: json['jazoest']?.toString(),
+      lsd: json['lsd']?.toString(),
       capturedAt: DateTime.tryParse(json['capturedAt']?.toString() ?? ''),
       lastValidatedAt: DateTime.tryParse(
         json['lastValidatedAt']?.toString() ?? '',

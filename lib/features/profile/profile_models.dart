@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class InstagramUserProfile {
   const InstagramUserProfile({
     required this.pk,
@@ -32,7 +34,23 @@ class InstagramUserProfile {
   factory InstagramUserProfile.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>?;
     if (user == null) {
-      throw const FormatException('User data is null');
+      // Return empty profile instead of throwing
+      debugPrint('InstagramUserProfile.fromJson: user is null, json keys: ${json.keys}');
+      return const InstagramUserProfile(
+        pk: '',
+        username: '',
+        fullName: null,
+        profilePicUrl: '',
+        hdProfilePicUrl: null,
+        followerCount: 0,
+        followingCount: 0,
+        mediaCount: 0,
+        isPrivate: false,
+        isVerified: false,
+        bio: null,
+        hasStory: false,
+        profilePicId: null,
+      );
     }
 
     final hdPic = user['hd_profile_pic_url_info'] as Map<String, dynamic>?;

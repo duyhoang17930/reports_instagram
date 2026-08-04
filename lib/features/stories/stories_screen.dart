@@ -12,8 +12,8 @@ class StoriesScreen extends StatefulWidget {
   State<StoriesScreen> createState() => _StoriesScreenState();
 }
 
-class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _StoriesScreenState extends State<StoriesScreen> {
+  int _selectedTabIndex = 0;
   List<InstagramStory> _followingStories = [];
   List<InstagramStory> _myStory = [];
   bool _isLoadingFollowing = false;
@@ -24,14 +24,7 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _loadAllStories();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadAllStories() async {
@@ -109,25 +102,36 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
     final controller = context.watch<AppController>();
     final snapshot = controller.snapshot;
 
-    return Column(
-      children: [
-        TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: 'My Story'),
-            Tab(text: 'Following'),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildMyStoryTab(snapshot != null),
-              _buildFollowingTab(snapshot != null),
-            ],
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedTabIndex,
+        children: [
+          _buildMyStoryTab(snapshot != null),
+          _buildFollowingTab(snapshot != null),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _selectedTabIndex,
+        onTap: (index) {
+          setState(() {
+            _selectedTabIndex = index;
+          });
+        },
+        selectedItemColor: Theme.of(context).colorScheme.primary,
+        unselectedItemColor: Theme.of(context).colorScheme.outline,
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            activeIcon: Icon(Icons.person),
+            label: 'My Story',
           ),
-        ),
-      ],
+          BottomNavigationBarItem(
+            icon: Icon(Icons.people_outline),
+            activeIcon: Icon(Icons.people),
+            label: 'Following',
+          ),
+        ],
+      ),
     );
   }
 
@@ -158,7 +162,7 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       );
     }
 
-    // Show the first story directly (your own story)
+    // Show stories with swipeable navigation
     final myStory = _myStory.first;
     final storyMedia = myStory.latestStoryReelMedia;
 
@@ -175,129 +179,242 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       );
     }
 
-    // Display the story media directly
-    final media = storyMedia.first;
+    // If only one story, show without PageView
+    if (storyMedia.length == 1) {
+      return _buildSingleStoryView(myStory, storyMedia.first);
+    }
 
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // Story header
-          Container(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundImage: myStory.profilePictureUrl != null
-                      ? NetworkImage(myStory.profilePictureUrl!)
-                      : null,
-                  child: myStory.profilePictureUrl == null
-                      ? const Icon(Icons.person)
-                      : null,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    // Multiple stories - use PageView for swipe navigation
+    final pageController = PageController();
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Story header with progress indicators
+            Container(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        myStory.username,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundImage: myStory.profilePictureUrl != null
+                            ? NetworkImage(myStory.profilePictureUrl!)
+                            : null,
+                        child: myStory.profilePictureUrl == null
+                            ? const Icon(Icons.person, color: Colors.white)
+                            : null,
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          myStory.username,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Progress indicators
+                  Row(
+                    children: List.generate(
+                      storyMedia.length,
+                      (index) => Expanded(
+                        child: Container(
+                          height: 2,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Swipeable story content
+            Expanded(
+              child: PageView.builder(
+                controller: pageController,
+                itemCount: storyMedia.length,
+                itemBuilder: (context, index) {
+                  final media = storyMedia[index];
+                  return _buildStoryMedia(media);
+                },
+              ),
+            ),
+
+            // Navigation hint
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.swipe, size: 16, color: Colors.white38),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Swipe left/right to navigate',
+                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSingleStoryView(InstagramStory story, StoryReelMedia media) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Story header
+            Container(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundImage: story.profilePictureUrl != null
+                        ? NetworkImage(story.profilePictureUrl!)
+                        : null,
+                    child: story.profilePictureUrl == null
+                        ? const Icon(Icons.person, color: Colors.white)
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      story.username,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Story media
+            Expanded(
+              child: _buildStoryMedia(media),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStoryMedia(StoryReelMedia media) {
+    if (media.isVideo) {
+      return Container(
+        width: double.infinity,
+        color: Colors.black,
+        child: AspectRatio(
+          aspectRatio: 9 / 16,
+          child: Image.network(
+            media.thumbnailUrl,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                color: Colors.black,
+                child: Center(
+                  child: CircularProgressIndicator(
+                    value: loadingProgress.expectedTotalBytes != null
+                        ? loadingProgress.cumulativeBytesLoaded /
+                            loadingProgress.expectedTotalBytes!
+                        : null,
+                    color: Colors.white,
+                  ),
+                ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                color: Colors.grey[900],
+                child: const Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.videocam, size: 64, color: Colors.white54),
+                      SizedBox(height: 8),
                       Text(
-                        'Your Story',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
+                        'Video story',
+                        style: TextStyle(color: Colors.white54),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'Video playback not yet implemented',
+                        style: TextStyle(color: Colors.white38, fontSize: 12),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    // Optionally close or go back
-                  },
-                ),
-              ],
-            ),
+              );
+            },
           ),
-
-          // Story media - image or video placeholder
-          if (media.isVideo)
-            Container(
-              width: double.infinity,
-              height: 400,
-              color: Colors.black,
-              child: const Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.videocam, size: 64, color: Colors.white54),
-                    SizedBox(height: 8),
-                    Text(
-                      'Video story',
-                      style: TextStyle(color: Colors.white54),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Video playback not yet implemented',
-                      style: TextStyle(color: Colors.white38, fontSize: 12),
-                    ),
-                  ],
+        ),
+      );
+    } else {
+      return Container(
+        width: double.infinity,
+        color: Colors.black,
+        child: AspectRatio(
+          aspectRatio: 9 / 16,
+          child: Image.network(
+            media.mediaUrl,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                color: Colors.black,
+                child: Center(
+                  child: CircularProgressIndicator(
+                    value: loadingProgress.expectedTotalBytes != null
+                        ? loadingProgress.cumulativeBytesLoaded /
+                            loadingProgress.expectedTotalBytes!
+                        : null,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-            )
-          else
-            Container(
-              width: double.infinity,
-              constraints: const BoxConstraints(maxHeight: 600),
-              child: AspectRatio(
-                aspectRatio: 9 / 16,
-                child: Image.network(
-                  media.mediaUrl,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return Container(
-                      color: Colors.black,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          value: loadingProgress.expectedTotalBytes != null
-                              ? loadingProgress.cumulativeBytesLoaded /
-                                  loadingProgress.expectedTotalBytes!
-                              : null,
-                          color: Colors.white,
-                        ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                color: Colors.grey[900],
+                child: const Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.broken_image, size: 64, color: Colors.white54),
+                      SizedBox(height: 8),
+                      Text(
+                        'Failed to load image',
+                        style: TextStyle(color: Colors.white54),
                       ),
-                    );
-                  },
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: Colors.grey[900],
-                      child: const Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.broken_image, size: 64, color: Colors.white54),
-                            SizedBox(height: 8),
-                            Text(
-                              'Failed to load image',
-                              style: TextStyle(color: Colors.white54),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
-              ),
-            ),
-        ],
-      ),
-    );
+              );
+            },
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildFollowingStoryView(InstagramStory story) {
@@ -326,129 +443,206 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       );
     }
 
-    final media = storyMedia.first;
+    // Use PageController for swipeable story navigation
+    final pageController = PageController();
 
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // Story header with back button
-          Container(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () {
-                    setState(() {
-                      _selectedFollowingStory = null;
-                    });
-                  },
-                ),
-                const SizedBox(width: 8),
-                CircleAvatar(
-                  radius: 24,
-                  backgroundImage: story.profilePictureUrl != null
-                      ? NetworkImage(story.profilePictureUrl!)
-                      : null,
-                  child: story.profilePictureUrl == null
-                      ? const Icon(Icons.person)
-                      : null,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Story header with back button and progress indicators
+            Container(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        story.username,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () {
+                          setState(() {
+                            _selectedFollowingStory = null;
+                          });
+                        },
                       ),
-                      Text(
-                        'Following',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundImage: story.profilePictureUrl != null
+                            ? NetworkImage(story.profilePictureUrl!)
+                            : null,
+                        child: story.profilePictureUrl == null
+                            ? const Icon(Icons.person, color: Colors.white)
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          story.username,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ),
-
-          // Story media - image or video placeholder
-          if (media.isVideo)
-            Container(
-              width: double.infinity,
-              height: 400,
-              color: Colors.black,
-              child: const Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.videocam, size: 64, color: Colors.white54),
-                    SizedBox(height: 8),
-                    Text(
-                      'Video story',
-                      style: TextStyle(color: Colors.white54),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Video playback not yet implemented',
-                      style: TextStyle(color: Colors.white38, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            Container(
-              width: double.infinity,
-              constraints: const BoxConstraints(maxHeight: 600),
-              child: AspectRatio(
-                aspectRatio: 9 / 16,
-                child: Image.network(
-                  media.mediaUrl,
-                  fit: BoxFit.contain,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return Container(
-                      color: Colors.black,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          value: loadingProgress.expectedTotalBytes != null
-                              ? loadingProgress.cumulativeBytesLoaded /
-                                  loadingProgress.expectedTotalBytes!
-                              : null,
-                          color: Colors.white,
-                        ),
-                      ),
-                    );
-                  },
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: Colors.grey[900],
-                      child: const Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.broken_image, size: 64, color: Colors.white54),
-                            SizedBox(height: 8),
-                            Text(
-                              'Failed to load image',
-                              style: TextStyle(color: Colors.white54),
+                  const SizedBox(height: 8),
+                  // Progress indicators for each story
+                  Row(
+                    children: List.generate(
+                      storyMedia.length,
+                      (index) => Expanded(
+                        child: Container(
+                          height: 2,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                          child: FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: 0,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(1),
+                              ),
                             ),
-                          ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Swipeable story content
+            Expanded(
+              child: PageView.builder(
+                controller: pageController,
+                itemCount: storyMedia.length,
+                itemBuilder: (context, index) {
+                  final media = storyMedia[index];
+                  if (media.isVideo) {
+                    return Container(
+                      width: double.infinity,
+                      color: Colors.black,
+                      child: AspectRatio(
+                        aspectRatio: 9 / 16,
+                        child: Image.network(
+                          media.thumbnailUrl,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return Container(
+                              color: Colors.black,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  value: loadingProgress.expectedTotalBytes != null
+                                      ? loadingProgress.cumulativeBytesLoaded /
+                                          loadingProgress.expectedTotalBytes!
+                                      : null,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) {
+                            return Container(
+                              color: Colors.grey[900],
+                              child: const Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.videocam, size: 64, color: Colors.white54),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'Video story',
+                                      style: TextStyle(color: Colors.white54),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      'Video playback not yet implemented',
+                                      style: TextStyle(color: Colors.white38, fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     );
-                  },
-                ),
+                  } else {
+                    return Container(
+                      width: double.infinity,
+                      color: Colors.black,
+                      child: AspectRatio(
+                        aspectRatio: 9 / 16,
+                        child: Image.network(
+                          media.mediaUrl,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return Container(
+                              color: Colors.black,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  value: loadingProgress.expectedTotalBytes != null
+                                      ? loadingProgress.cumulativeBytesLoaded /
+                                          loadingProgress.expectedTotalBytes!
+                                      : null,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) {
+                            return Container(
+                              color: Colors.grey[900],
+                              child: const Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.broken_image, size: 64, color: Colors.white54),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'Failed to load image',
+                                      style: TextStyle(color: Colors.white54),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                },
               ),
             ),
-        ],
+
+            // Navigation hint
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.swipe, size: 16, color: Colors.white38),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Swipe left/right to navigate',
+                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -529,10 +723,10 @@ class _StoriesScreenState extends State<StoriesScreen> with SingleTickerProvider
       child: GridView.builder(
         padding: const EdgeInsets.all(16),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          childAspectRatio: 0.7,
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 0.65,
         ),
         itemCount: _followingStories.length,
         itemBuilder: (context, index) {
@@ -566,6 +760,14 @@ class _StoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final screenHeight = MediaQuery.of(context).size.height;
+    final previewHeight = screenHeight / 4;
+
+    // Get the first story media for preview
+    final storyMedia = story.latestStoryReelMedia?.isNotEmpty == true
+        ? story.latestStoryReelMedia!.first
+        : null;
+    final previewUrl = storyMedia?.thumbnailUrl ?? storyMedia?.mediaUrl;
 
     return GestureDetector(
       onTap: onTap ?? () {
@@ -578,6 +780,54 @@ class _StoryTile extends StatelessWidget {
       },
       child: Column(
         children: [
+          // Story preview image
+          Container(
+            height: previewHeight,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.grey[900],
+              borderRadius: BorderRadius.circular(12),
+              border: story.hasStory
+                  ? Border.all(
+                      color: Colors.pink,
+                      width: 2,
+                    )
+                  : Border.all(
+                      color: theme.colorScheme.outline,
+                      width: 1,
+                    ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: previewUrl != null && previewUrl.isNotEmpty
+                ? Image.network(
+                    previewUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        color: Colors.grey[900],
+                        child: const Center(
+                          child: Icon(
+                            Icons.image_not_supported,
+                            color: Colors.white54,
+                            size: 32,
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                : Container(
+                    color: Colors.grey[900],
+                    child: const Center(
+                      child: Icon(
+                        Icons.image,
+                        color: Colors.white54,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          // Avatar centered below preview
           Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -602,16 +852,17 @@ class _StoryTile extends StatelessWidget {
             ),
             padding: story.hasStory ? const EdgeInsets.all(3) : EdgeInsets.zero,
             child: CircleAvatar(
-              radius: 32,
+              radius: 20,
               backgroundImage: story.profilePictureUrl != null
                   ? NetworkImage(story.profilePictureUrl!)
                   : null,
               child: story.profilePictureUrl == null
-                  ? const Icon(Icons.person)
+                  ? const Icon(Icons.person, size: 20)
                   : null,
             ),
           ),
           const SizedBox(height: 4),
+          // Username
           Text(
             isOwnStory ? 'Your Story' : story.username,
             style: theme.textTheme.bodySmall,

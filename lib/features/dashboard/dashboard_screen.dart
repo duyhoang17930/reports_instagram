@@ -25,11 +25,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _loadProfile() async {
     final controller = context.read<AppController>();
-    if (controller.userProfile != null) return;
+    // Prefer the wbloks about-this-account result, fall back to userProfile
+    if (controller.aboutThisAccountResult != null || controller.userProfile != null || controller.accountEditDataResult != null) return;
 
     setState(() => _isLoadingProfile = true);
     try {
-      await controller.fetchUserProfile();
+      // Try the account edit data endpoint first (most reliable for username)
+      try {
+        await controller.fetchAccountEditData();
+        debugPrint('AccountEditData success: username=${controller.accountEditDataResult?.username}');
+      } catch (e) {
+        debugPrint('AccountEditData failed, trying wbloks endpoint: $e');
+        // Try wbloks endpoint for avatar/username
+        try {
+          await controller.fetchUserAboutThisAccount();
+        } catch (e2) {
+          debugPrint('AboutThisAccount failed, trying GraphQL profile: $e2');
+          // Fall back to GraphQL profile endpoint
+          try {
+            await controller.fetchUserProfile();
+          } catch (e3) {
+            debugPrint('GraphQL profile failed, trying page extraction: $e3');
+            // Last resort: try to extract profile picture from page DOM
+            final pagePicUrl = await controller.extractProfilePictureFromPage();
+            if (pagePicUrl != null && pagePicUrl.isNotEmpty) {
+              debugPrint('Got profile picture from page DOM: $pagePicUrl');
+            }
+          }
+        }
+      }
     } catch (e) {
       debugPrint('Failed to load profile: $e');
     } finally {
@@ -39,26 +63,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  String _formatCount(int count) {
-    if (count >= 1000000) {
-      return '${(count / 1000000).toStringAsFixed(1)}M';
-    } else if (count >= 1000) {
-      return '${(count / 1000).toStringAsFixed(1)}K';
-    }
-    return count.toString();
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppController>();
     final report = controller.relationshipReport;
     final historyReport = controller.relationshipHistoryReport;
-    final username = controller.accountUsername;
-    final fullName = controller.accountFullName;
-    final profilePicUrl = controller.accountProfilePictureUrl;
-    final followerCount = controller.accountFollowerCount;
-    final followingCount = controller.accountFollowingCount;
-    final mediaCount = controller.accountMediaCount;
+    final aboutResult = controller.aboutThisAccountResult;
+    final accountEditData = controller.accountEditDataResult;
+    // Use data from accountEditData first (most reliable), then aboutThisAccount, then session data
+    final username = accountEditData?.username ?? aboutResult?.username ?? controller.accountUsername;
+    final profilePicUrl = aboutResult?.avatarUrl ?? controller.accountProfilePictureUrl;
+    final fullName = accountEditData?.firstName ?? controller.accountFullName;
     final hasHistory = historyReport?.hasPreviousSnapshot == true;
 
     return RefreshIndicator(
@@ -116,24 +131,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: <Widget>[
-                      _StatColumn(
-                        label: 'Posts',
-                        value: mediaCount != null ? _formatCount(mediaCount) : '—',
-                      ),
-                      _StatColumn(
-                        label: 'Followers',
-                        value: followerCount != null ? _formatCount(followerCount) : '—',
-                      ),
-                      _StatColumn(
-                        label: 'Following',
-                        value: followingCount != null ? _formatCount(followingCount) : '—',
-                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -480,34 +477,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _StatColumn extends StatelessWidget {
-  const _StatColumn({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        Text(
-          value,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
     );
   }
 }

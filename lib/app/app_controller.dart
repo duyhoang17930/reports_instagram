@@ -49,6 +49,9 @@ class AppController extends ChangeNotifier {
   AppException? _authError;
   AppException? _syncError;
   InstagramUserProfile? _userProfile;
+  AboutThisAccountResult? _aboutThisAccountResult;
+  AccountEditDataResult? _accountEditDataResult;
+  String? _pageProfilePictureUrl;
 
   bool get isInitialized => _isInitialized;
   bool get isSupportedPlatform => PlatformSupport.isMobile;
@@ -64,10 +67,86 @@ class AppController extends ChangeNotifier {
   bool get isSignedIn => _session != null;
   bool get showSessionExpiredWarning =>
       _sessionStatus == InstagramSessionStatus.expired;
-  String? get accountUsername => _session?.username ?? _snapshot?.username;
-  String? get accountProfilePictureUrl => _userProfile?.profilePicUrl ?? _session?.profilePictureUrl;
+  String? get accountUsername {
+    // Try session first
+    if (_session?.username != null && _session!.username!.isNotEmpty) {
+      return _session!.username;
+    }
+    // Try snapshot
+    if (_snapshot?.username != null && _snapshot!.username!.isNotEmpty) {
+      return _snapshot!.username;
+    }
+    // Try to find user's own profile in followers/following list
+    if (_snapshot != null) {
+      final userId = _session?.instagramUserId ?? _snapshot!.accountInstagramUserId;
+      for (final follower in _snapshot!.followers) {
+        if (follower.instagramUserId == userId) {
+          return follower.username;
+        }
+      }
+      for (final following in _snapshot!.following) {
+        if (following.instagramUserId == userId) {
+          return following.username;
+        }
+      }
+    }
+    return null;
+  }
+  AboutThisAccountResult? get aboutThisAccountResult => _aboutThisAccountResult;
+  AccountEditDataResult? get accountEditDataResult => _accountEditDataResult;
+  String? get accountProfilePictureUrl {
+    // Try userProfile first (from GraphQL)
+    if (_userProfile?.profilePicUrl != null && _userProfile!.profilePicUrl.isNotEmpty) {
+      return _userProfile!.profilePicUrl;
+    }
+    // Try session's profile picture
+    if (_session?.profilePictureUrl != null && _session!.profilePictureUrl!.isNotEmpty) {
+      return _session!.profilePictureUrl;
+    }
+    // Try to find user's own profile in followers/following list
+    if (_snapshot != null) {
+      final userId = _session?.instagramUserId ?? _snapshot!.accountInstagramUserId;
+      for (final follower in _snapshot!.followers) {
+        if (follower.instagramUserId == userId) {
+          return follower.profilePictureUrl;
+        }
+      }
+      for (final following in _snapshot!.following) {
+        if (following.instagramUserId == userId) {
+          return following.profilePictureUrl;
+        }
+      }
+    }
+    // Try page-extracted profile picture (from DOM)
+    if (_pageProfilePictureUrl != null && _pageProfilePictureUrl!.isNotEmpty) {
+      return _pageProfilePictureUrl;
+    }
+    // Note: Instagram CDN URLs without proper auth tokens will return 403
+    // We don't use a fallback URL here to avoid 403 errors
+    return null;
+  }
   InstagramUserProfile? get userProfile => _userProfile;
-  String? get accountFullName => _userProfile?.fullName;
+  String? get accountFullName {
+    // Try userProfile first
+    if (_userProfile?.fullName != null && _userProfile!.fullName!.isNotEmpty) {
+      return _userProfile!.fullName;
+    }
+    // Try to find user's own profile in followers/following list
+    if (_snapshot != null) {
+      final userId = _session?.instagramUserId ?? _snapshot!.accountInstagramUserId;
+      for (final follower in _snapshot!.followers) {
+        if (follower.instagramUserId == userId) {
+          return follower.fullName;
+        }
+      }
+      for (final following in _snapshot!.following) {
+        if (following.instagramUserId == userId) {
+          return following.fullName;
+        }
+      }
+    }
+    return null;
+  }
   int? get accountFollowerCount => _userProfile?.followerCount;
   int? get accountFollowingCount => _userProfile?.followingCount;
   int? get accountMediaCount => _userProfile?.mediaCount;
@@ -279,11 +358,76 @@ class AppController extends ChangeNotifier {
       final profile = await _storiesService.fetchUserProfile(
         session: storedSession,
         executePost: (uri, formData) => _browserTransport.executePost(uri: uri, formData: formData),
+        executeJavascript: (source) => _browserTransport.evaluateJavascript(source),
       );
 
       _userProfile = profile;
       notifyListeners();
       return profile;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
+  /// Fetches user avatar and username using the wbloks "about this account" endpoint
+  Future<AboutThisAccountResult> fetchUserAboutThisAccount() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      // Use the logged-in user's own ID as target
+      final targetUserId = storedSession.instagramUserId;
+
+      // Get form tokens (fb_dtsg, jazoest, lsd) from the transport
+      final formTokens = _browserTransport.formTokens;
+
+      final result = await _storiesService.fetchAboutThisAccount(
+        session: storedSession,
+        targetUserId: targetUserId,
+        formTokens: formTokens,
+        executePost: (uri, formData) => _browserTransport.executePost(uri: uri, formData: formData),
+        executeJavascript: (source) => _browserTransport.evaluateJavascript(source),
+      );
+
+      _aboutThisAccountResult = result;
+      notifyListeners();
+      return result;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
+  /// Fetches user account edit data from Instagram's web_form_data endpoint
+  /// This provides username, email, birthday, and other account information
+  Future<AccountEditDataResult> fetchAccountEditData() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      final result = await _storiesService.fetchAccountEditData(
+        session: storedSession,
+        executeGet: (uri) => _browserTransport.executeGet(uri),
+      );
+
+      _accountEditDataResult = result;
+      notifyListeners();
+      return result;
     } catch (error) {
       final appError = _normalizeError(error);
       throw appError;
@@ -315,6 +459,51 @@ class AppController extends ChangeNotifier {
       );
 
       return result;
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
+  /// Executes JavaScript code in the Instagram WebView context.
+  /// This allows making requests with Instagram's own cookies and tokens automatically included.
+  Future<String?> executeJavascriptInWebView(String source) async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+      return await _browserTransport.evaluateJavascript(source);
+    } catch (error) {
+      final appError = _normalizeError(error);
+      throw appError;
+    }
+  }
+
+  /// Extracts profile picture directly from the Instagram page DOM.
+  /// This queries the page elements after the WebView is logged in.
+  Future<String?> extractProfilePictureFromPage() async {
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        throw const AppException(
+          AppExceptionType.missingSession,
+          'The stored Instagram session is missing. Please sign in again.',
+        );
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+      final profilePicUrl = await _browserTransport.extractProfilePictureFromPage();
+      if (profilePicUrl != null && profilePicUrl.isNotEmpty) {
+        _pageProfilePictureUrl = profilePicUrl;
+        notifyListeners();
+      }
+      return profilePicUrl;
     } catch (error) {
       final appError = _normalizeError(error);
       throw appError;

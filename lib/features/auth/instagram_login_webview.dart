@@ -295,10 +295,68 @@ class _InstagramLoginWebViewPageState extends State<InstagramLoginWebViewPage> {
     final browserIdentity = await _captureBrowserIdentity(controller);
     _logDiagnostic('Instagram browser identity: ${browserIdentity.summary}');
 
+    // Try to get profile picture from Instagram page using JavaScript
+    String? profilePictureUrl;
+    try {
+      final profileResult = await controller.evaluateJavascript(source: r'''
+        (() => {
+          // Try to find profile picture from various Instagram elements
+          const selectors = [
+            'img[data-testid="user-avatar"]',
+            'header img',
+            'svg[aria-label="profile picture"]',
+            'img[alt*="profile picture"]',
+            'img[alt*="Profile picture"]'
+          ];
+          for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el && el.src) return el.src;
+          }
+          // Try from window.__INITIAL_DATA__ or similar
+          try {
+            if (window.__INITIAL_DATA__) {
+              const user = window.__INITIAL_DATA__.data?.user;
+              if (user?.profile_pic_url) return user.profile_pic_url;
+            }
+          } catch(e) {}
+          return null;
+        })();
+      ''');
+      if (profileResult != null && profileResult.isNotEmpty && profileResult != 'null') {
+        profilePictureUrl = profileResult;
+        _logDiagnostic('Profile picture from page: $profilePictureUrl');
+      }
+    } catch (e) {
+      _logDiagnostic('Failed to get profile picture: $e');
+    }
+
+    // Get username from URL or page
+    final username = _extractUsername(_lastVisitedUrl?.toString() ?? '');
+
+    // Try to get username from page if not from URL
+    if (username == null) {
+      try {
+        final usernameResult = await controller.evaluateJavascript(source: r'''
+          (() => {
+            const meta = document.querySelector('meta[property="og:title"]');
+            if (meta && meta.content) return meta.content;
+            const usernameEl = document.querySelector('span[class*="username"]');
+            if (usernameEl) return usernameEl.textContent;
+            return null;
+          })();
+        ''');
+        if (usernameResult != null && usernameResult.isNotEmpty && usernameResult != 'null') {
+          _logDiagnostic('Username from page: $usernameResult');
+        }
+      } catch (e) {
+        _logDiagnostic('Failed to get username from page: $e');
+      }
+    }
+
     final session = cookieSnapshot.toSession(
-      username: _extractUsername(_lastVisitedUrl?.toString() ?? ''),
+      username: username,
       browserIdentity: browserIdentity,
-    );
+    )?.copyWith(profilePictureUrl: profilePictureUrl);
     if (session == null) {
       _setWaitingForCookiesMessage(cookieSnapshot);
       return;

@@ -55,12 +55,38 @@ class StoryReelMedia {
   factory StoryReelMedia.fromJson(Map<String, dynamic> json) {
     final imageVersions2 = json['image_versions2'] as Map<String, dynamic>?;
     final videoVersions = json['video_versions'] as List<dynamic>?;
+    final typename = json['__typename']?.toString() ?? '';
+    final mediaType = json['media_type'] as int? ?? 1;
 
     String mediaUrl = '';
+    String thumbnailUrl = '';
     bool isVideo = false;
 
-    if (videoVersions != null && videoVersions.isNotEmpty) {
+    // Check media_type first (most reliable) - 2 = video, 1 = image
+    if (mediaType == 2) {
       isVideo = true;
+    }
+
+    // Also check typename as fallback
+    if (!isVideo && (typename == 'StoryVideo' || typename == 'StoryReplayVideo')) {
+      isVideo = true;
+    }
+
+    // Also check video_versions as additional fallback
+    if (!isVideo && videoVersions != null && videoVersions.isNotEmpty) {
+      isVideo = true;
+    }
+
+    // Get thumbnail/preview from image_versions2 (always available - for videos it's the cover frame)
+    if (imageVersions2 != null) {
+      final candidates = imageVersions2['candidates'] as List<dynamic>?;
+      if (candidates != null && candidates.isNotEmpty) {
+        thumbnailUrl = candidates.first['url']?.toString() ?? '';
+      }
+    }
+
+    // Get media URL - video URL for videos, image URL for images
+    if (isVideo && videoVersions != null && videoVersions.isNotEmpty) {
       final video = videoVersions.first as Map<String, dynamic>;
       mediaUrl = video['url']?.toString() ?? '';
     } else if (imageVersions2 != null) {
@@ -70,11 +96,15 @@ class StoryReelMedia {
       }
     }
 
+    // Use thumbnail_url if available, otherwise use image_versions2
+    final explicitThumbnail = json['thumbnail_url']?.toString();
+    thumbnailUrl = explicitThumbnail ?? thumbnailUrl;
+
     return StoryReelMedia(
       id: json['id']?.toString() ?? '',
       mediaUrl: mediaUrl,
-      thumbnailUrl: json['thumbnail_url']?.toString() ?? mediaUrl,
-      typename: json['__typename']?.toString() ?? '',
+      thumbnailUrl: thumbnailUrl.isNotEmpty ? thumbnailUrl : mediaUrl,
+      typename: typename,
       expiringAt: json['expiring_at'] as int? ?? 0,
       isVideo: isVideo,
     );

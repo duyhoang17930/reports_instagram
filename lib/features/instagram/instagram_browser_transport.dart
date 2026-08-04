@@ -26,6 +26,11 @@ class InstagramBrowserTransport {
       Completer<InAppWebViewController>();
 
   Completer<void>? _pendingLoadStopCompleter;
+  bool _hasLoadedInstagram = false;
+  Map<String, String> _formTokens = {};
+
+  /// Gets the stored form tokens (fb_dtsg, jazoest, lsd)
+  Map<String, String> get formTokens => _formTokens;
 
   Future<void> ensureReadyForSession(InstagramSession session) async {
     final controller = await _requireController();
@@ -86,6 +91,120 @@ class InstagramBrowserTransport {
     );
   }
 
+  /// Executes JavaScript code in the WebView context and returns the result as a string.
+  /// This allows making requests with Instagram's own cookies and tokens automatically included.
+  Future<String?> evaluateJavascript(String source) async {
+    final controller = await _requireController();
+    final result = await controller.evaluateJavascript(source: source);
+    return result?.toString();
+  }
+
+  /// Extracts the profile picture URL from the Instagram page DOM.
+  /// This queries the page elements directly to find the logged-in user's avatar.
+  Future<String?> extractProfilePictureFromPage() async {
+    final controller = await _requireController();
+    try {
+      final result = await controller.evaluateJavascript(
+        source: r'''
+          (() => {
+            // Try various selectors to find the profile picture in the Instagram page header
+            const selectors = [
+              // Header area profile picture
+              'header img[alt*="profile picture"]',
+              'header img[alt*="Profile picture"]',
+              'header img[alt*="profile"]',
+              // SVG with profile picture label
+              'svg[aria-label="profile picture"] image',
+              'svg[aria-label="Profile Picture"] image',
+              // Generic profile selectors
+              'img[data-testid="user-avatar"]',
+              // Avatar in the user menu
+              'div[role="menu"] img[src*="instagram"]',
+              // Try to find in the page's initial data
+            ];
+
+            for (const sel of selectors) {
+              const el = document.querySelector(sel);
+              if (el) {
+                // For SVG, we need to get the href/xlink:href
+                if (el.href) return el.href.baseVal || el.href.baseURI;
+                if (el.getAttribute('xlink:href')) return el.getAttribute('xlink:href');
+                if (el.src) return el.src;
+              }
+            }
+
+            // Try window.__INITIAL_DATA__ for profile picture
+            try {
+              if (window.__INITIAL_DATA__) {
+                const data = window.__INITIAL_DATA__;
+                // Navigate through the data structure
+                if (data.data?.user?.profile_pic_url) return data.data.user.profile_pic_url;
+                if (data.user?.profile_pic_url) return data.user.profile_pic_url;
+              }
+            } catch(e) {}
+
+            // Try window._sharedData (older format)
+            try {
+              if (window._sharedData) {
+                const data = window._sharedData;
+                if (data.entry_data?.ProfilePage?.[0]?.graphql?.user?.profile_pic_url) {
+                  return data.entry_data.ProfilePage[0].graphql.user.profile_pic_url;
+                }
+              }
+            } catch(e) {}
+
+            return null;
+          })();
+        ''',
+      );
+
+      if (result != null && result.isNotEmpty && result != 'null') {
+        debugPrint('Extracted profile picture from page: $result');
+        return result;
+      }
+    } catch (error) {
+      debugPrint('Failed to extract profile picture from page: $error');
+    }
+    return null;
+  }
+
+  /// Navigates to a specific path on Instagram and extracts the profile picture.
+  Future<String?> getProfilePictureForUser(String username) async {
+    final controller = await _requireController();
+    try {
+      // Navigate to the user's profile page
+      await controller.loadUrl(
+        urlRequest: URLRequest(url: WebUri('https://www.instagram.com/$username/')),
+      );
+
+      // Wait for page to load
+      await Future.delayed(const Duration(seconds: 2));
+
+      // Extract profile picture
+      return await controller.evaluateJavascript(
+        source: r'''
+          (() => {
+            const selectors = [
+              'main article img[alt*="$username"]',
+              'main img[alt*="profile picture"]',
+              'img[data-testid="user-avatar"]',
+              'header img[alt*="profile picture"]',
+            ];
+
+            for (const sel of selectors) {
+              const el = document.querySelector(sel);
+              if (el && el.src) return el.src;
+            }
+            return null;
+          })();
+        ''',
+      );
+    } catch (error) {
+      debugPrint('Failed to get profile picture for $username: $error');
+      return null;
+    }
+  }
+
   Future<void> clear() async {
     _completePendingLoadStop();
     await InstagramWebViewBridge.clearBrowserState(
@@ -106,6 +225,7 @@ class InstagramBrowserTransport {
       return;
     }
 
+    _hasLoadedInstagram = true;
     _completePendingLoadStop();
   }
 
@@ -141,6 +261,27 @@ class InstagramBrowserTransport {
   }
 
   Future<void> _loadInstagramRoot(InAppWebViewController controller) async {
+    // Skip if we've already successfully loaded Instagram
+    if (_hasLoadedInstagram) {
+      debugPrint('Instagram browser transport: already loaded Instagram previously, skipping');
+      return;
+    }
+
+    // Check if already on Instagram to avoid reloading the same URL
+    // which wouldn't trigger a load-stop event
+    // Use contains instead of startsWith to handle URLs with or without trailing slash
+    try {
+      final currentUrl = await controller.getUrl();
+      final urlString = currentUrl?.toString() ?? '';
+      if (urlString.contains('instagram.com')) {
+        _hasLoadedInstagram = true;
+        debugPrint('Instagram browser transport: already on Instagram (url: $urlString), skipping reload');
+        return;
+      }
+    } catch (_) {
+      // Ignore errors when getting URL, proceed with loading
+    }
+
     final completer = Completer<void>();
     _pendingLoadStopCompleter = completer;
 
@@ -149,13 +290,20 @@ class InstagramBrowserTransport {
         urlRequest: URLRequest(url: WebUri(instagramBaseUrl)),
       );
       await completer.future.timeout(_config.timeout);
+      _hasLoadedInstagram = true;
+
+      // Extract form tokens (fb_dtsg, jazoest, lsd) after page load
+      _formTokens = await InstagramWebViewBridge.extractFormTokens(controller);
+      debugPrint('Instagram browser transport: extracted form tokens: fb_dtsg=${_formTokens['fb_dtsg'] ?? "null"}, jazoest=${_formTokens['jazoest'] ?? "null"}, lsd=${_formTokens['lsd'] ?? "null"}');
     } on TimeoutException catch (error, stackTrace) {
-      throw AppException(
-        AppExceptionType.networkTimeout,
-        'The hidden Instagram browser timed out while loading Instagram.',
-        cause: error,
-        stackTrace: stackTrace,
-      );
+      // If timeout, assume we're already on Instagram (the load-stop didn't fire
+      // because we were already on the same URL). Mark as loaded and continue.
+      debugPrint('Instagram browser transport: timeout loading Instagram, assuming already loaded');
+      _hasLoadedInstagram = true;
+
+      // Try to extract form tokens anyway
+      _formTokens = await InstagramWebViewBridge.extractFormTokens(controller);
+      debugPrint('Instagram browser transport: extracted form tokens after timeout: fb_dtsg=${_formTokens['fb_dtsg'] ?? "null"}, jazoest=${_formTokens['jazoest'] ?? "null"}, lsd=${_formTokens['lsd'] ?? "null"}');
     } finally {
       if (identical(_pendingLoadStopCompleter, completer)) {
         _pendingLoadStopCompleter = null;
@@ -342,6 +490,64 @@ class InstagramWebViewBridge {
     }
 
     return const InstagramBrowserIdentity();
+  }
+
+  /// Extracts fb_dtsg, jazoest, and lsd tokens from the Instagram page
+  static Future<Map<String, String>> extractFormTokens(
+    InAppWebViewController controller,
+  ) async {
+    try {
+      // First try hidden input fields
+      final result = await controller.evaluateJavascript(
+        source: r'''
+          (() => {
+            const getInputValue = (name) => {
+              const input = document.querySelector(`input[name="${name}"]`);
+              return input ? input.value : null;
+            };
+            return JSON.stringify({
+              fb_dtsg: getInputValue('fb_dtsg'),
+              jazoest: getInputValue('jazoest'),
+              lsd: getInputValue('lsd'),
+            });
+          })();
+        ''',
+      );
+
+      if (result is String) {
+        final decoded = jsonDecode(result) as Map<String, dynamic>;
+        final tokens = decoded.map((key, value) => MapEntry(key, value?.toString() ?? ''));
+
+        // If we got valid tokens, return them
+        if ((tokens['fb_dtsg'] ?? '').isNotEmpty) {
+          return tokens;
+        }
+      }
+
+      // If input fields didn't work, try window.__INITIAL_DATA__ or window._sharedData
+      final windowDataResult = await controller.evaluateJavascript(
+        source: r'''
+          (() => {
+            let data = null;
+            // Try various sources for the tokens
+            if (window.__INITIAL_DATA__) {
+              data = window.__INITIONAL_DATA__;
+            } else if (window._sharedData) {
+              data = window._sharedData;
+            }
+            return JSON.stringify(data);
+          })();
+        ''',
+      );
+
+      // Log what we found for debugging
+      logDiagnostic('Window data result: $windowDataResult');
+    } catch (error, stackTrace) {
+      logDiagnostic(
+        'Failed to extract form tokens: $error\n$stackTrace',
+      );
+    }
+    return {};
   }
 
   static Future<InstagramTransportResponse> executePost({
