@@ -30,7 +30,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     setState(() => _isLoadingProfile = true);
     try {
-      // Try the account edit data endpoint first (most reliable for username)
+      // Try fetching user's own story first - it contains avatar and username
+      try {
+        await controller.fetchUserStory();
+        debugPrint('User story loaded, profilePicUrl=${controller.userProfile?.profilePicUrl}, username=${controller.userProfile?.username}');
+      } catch (e) {
+        debugPrint('User story failed: $e');
+      }
+
+      // Try the account edit data endpoint (most reliable for username)
       try {
         await controller.fetchAccountEditData();
         debugPrint('AccountEditData success: username=${controller.accountEditDataResult?.username}');

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/errors/app_exception.dart';
 import '../core/storage/instagram_session_storage.dart';
+import '../core/storage/instagram_profile_storage.dart';
 import '../core/storage/instagram_snapshot_storage.dart';
 import '../core/utils/platform_support.dart';
 import '../features/instagram/instagram_browser_transport.dart';
@@ -18,11 +19,13 @@ class AppController extends ChangeNotifier {
   AppController({
     required InstagramSessionStore sessionStorage,
     required InstagramSnapshotStore snapshotStorage,
+    required InstagramProfileStore profileStorage,
     required InstagramClient instagramClient,
     required InstagramBrowserTransport browserTransport,
     InstagramSyncService? syncService,
   }) : _sessionStorage = sessionStorage,
        _snapshotStorage = snapshotStorage,
+       _profileStorage = profileStorage,
        _browserTransport = browserTransport,
        _syncService =
            syncService ??
@@ -31,6 +34,7 @@ class AppController extends ChangeNotifier {
 
   final InstagramSessionStore _sessionStorage;
   final InstagramSnapshotStore _snapshotStorage;
+  final InstagramProfileStore _profileStorage;
   final InstagramBrowserTransport _browserTransport;
   final InstagramSyncService _syncService;
   final StoriesService _storiesService;
@@ -68,9 +72,21 @@ class AppController extends ChangeNotifier {
   bool get showSessionExpiredWarning =>
       _sessionStatus == InstagramSessionStatus.expired;
   String? get accountUsername {
+    // Try userProfile first (from story or GraphQL)
+    if (_userProfile?.username != null && _userProfile!.username.isNotEmpty) {
+      return _userProfile!.username;
+    }
     // Try session first
     if (_session?.username != null && _session!.username!.isNotEmpty) {
       return _session!.username;
+    }
+    // Try account edit data
+    if (_accountEditDataResult?.username != null && _accountEditDataResult!.username!.isNotEmpty) {
+      return _accountEditDataResult!.username;
+    }
+    // Try about this account result
+    if (_aboutThisAccountResult?.username != null && _aboutThisAccountResult!.username!.isNotEmpty) {
+      return _aboutThisAccountResult!.username;
     }
     // Try snapshot
     if (_snapshot?.username != null && _snapshot!.username!.isNotEmpty) {
@@ -187,6 +203,8 @@ class AppController extends ChangeNotifier {
       _sessionStatus = _session == null
           ? InstagramSessionStatus.missing
           : InstagramSessionStatus.unknown;
+      // Load user profile from storage
+      _userProfile = await _profileStorage.readProfile();
     } catch (error) {
       _authError = _normalizeError(error);
       _sessionStatus = InstagramSessionStatus.missing;
@@ -458,6 +476,31 @@ class AppController extends ChangeNotifier {
         userId: userId,
       );
 
+      // Extract user profile info from the story and save it
+      if (result.stories.isNotEmpty) {
+        final story = result.stories.first;
+        if (story.username.isNotEmpty || story.profilePictureUrl != null) {
+          _userProfile = InstagramUserProfile(
+            pk: story.userId,
+            username: story.username,
+            fullName: story.username, // Use username as display name fallback
+            profilePicUrl: story.profilePictureUrl ?? '',
+            hdProfilePicUrl: null,
+            followerCount: 0,
+            followingCount: 0,
+            mediaCount: 0,
+            isPrivate: false,
+            isVerified: false,
+            bio: null,
+            hasStory: story.hasStory,
+          );
+          // Save to local storage
+          await _profileStorage.saveProfile(_userProfile!);
+          notifyListeners();
+          debugPrint('Saved user profile from story: username=${story.username}, avatar=${story.profilePictureUrl}');
+        }
+      }
+
       return result;
     } catch (error) {
       final appError = _normalizeError(error);
@@ -543,9 +586,13 @@ class AppController extends ChangeNotifier {
     try {
       await _sessionStorage.clearSession();
       await _snapshotStorage.clearSnapshot();
+      await _profileStorage.clearProfile();
       await _browserTransport.clear();
       _session = null;
       _snapshot = null;
+      _userProfile = null;
+      _aboutThisAccountResult = null;
+      _accountEditDataResult = null;
       _snapshotHistory = const InstagramRelationshipSnapshotHistory(
         snapshots: <InstagramRelationshipSnapshot>[],
       );
