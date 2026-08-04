@@ -5,6 +5,7 @@ import '../core/widgets/app_message_card.dart';
 import '../features/auth/instagram_login_screen.dart';
 import '../features/home/home_shell.dart';
 import '../features/instagram/instagram_browser_transport.dart';
+import '../features/settings/loading_screen.dart';
 import 'app_controller.dart';
 import 'app_theme.dart';
 
@@ -57,6 +58,8 @@ class _AppRoot extends StatelessWidget {
       );
     } else if (!controller.isSignedIn || controller.isAddingAccount) {
       child = const InstagramLoginScreen();
+    } else if (controller.isLoadingData) {
+      child = const LoadingScreen();
     } else {
       child = const HomeShell();
     }

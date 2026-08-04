@@ -47,6 +47,8 @@ class AppController extends ChangeNotifier {
   bool _isAuthenticating = false;
   bool _isSyncing = false;
   bool _isAddingAccount = false;
+  bool _isLoadingData = false;
+  String? _loadingDataMessage;
   String? _syncProgressMessage;
   InstagramSession? _session;
   InstagramRelationshipSnapshotHistory _snapshotHistory =
@@ -69,6 +71,8 @@ class AppController extends ChangeNotifier {
   bool get isAuthenticating => _isAuthenticating;
   bool get isSyncing => _isSyncing;
   bool get isAddingAccount => _isAddingAccount;
+  bool get isLoadingData => _isLoadingData;
+  String? get loadingDataMessage => _loadingDataMessage;
   String? get syncProgressMessage => _syncProgressMessage;
   InstagramSession? get session => _session;
   InstagramRelationshipSnapshot? get snapshot => _snapshot;
@@ -247,6 +251,11 @@ class AppController extends ChangeNotifier {
       _accounts = await _sessionStorage.readAccounts();
       // Load app settings
       _settings = await _settingsStorage.readSettings();
+
+      // If we have a session, load all data
+      if (_session != null) {
+        await loadAllData();
+      }
     } catch (error) {
       _authError = _normalizeError(error);
       _sessionStatus = InstagramSessionStatus.missing;
@@ -289,6 +298,9 @@ class AppController extends ChangeNotifier {
       _syncError = null;
       // Reload accounts list
       _accounts = await _sessionStorage.readAccounts();
+
+      // Start loading data for the new account
+      await loadAllData();
     } catch (error) {
       _session = null;
       final appError = _normalizeError(error);
@@ -387,6 +399,94 @@ class AppController extends ChangeNotifier {
     } finally {
       _isSyncing = false;
       _syncProgressMessage = null;
+      notifyListeners();
+    }
+  }
+
+  /// Load all data needed for the app in order:
+  /// 1. My story
+  /// 2. Following stories
+  /// 3. Followers/Following lists (snapshot)
+  /// 4. Dashboard profile data
+  Future<void> loadAllData() async {
+    if (_isLoadingData) {
+      return;
+    }
+
+    _isLoadingData = true;
+    _loadingDataMessage = 'Loading...';
+    notifyListeners();
+
+    try {
+      final storedSession = await _sessionStorage.readSession();
+      if (storedSession == null) {
+        _isLoadingData = false;
+        notifyListeners();
+        return;
+      }
+
+      await _browserTransport.ensureReadyForSession(storedSession);
+
+      // Step 1: Load my story
+      _loadingDataMessage = 'Loading your story...';
+      notifyListeners();
+      try {
+        await fetchUserStory();
+      } catch (e) {
+        debugPrint('Failed to load user story: $e');
+      }
+
+      // Step 2: Load following stories (only if we have following list)
+      _loadingDataMessage = 'Loading following stories...';
+      notifyListeners();
+      try {
+        if (_snapshot != null && _snapshot!.following.isNotEmpty) {
+          await fetchStories();
+        }
+      } catch (e) {
+        debugPrint('Failed to load following stories: $e');
+      }
+
+      // Step 3: Load or sync followers/following
+      _loadingDataMessage = 'Loading followers data...';
+      notifyListeners();
+      if (_snapshot == null) {
+        // No snapshot yet, need to sync
+        try {
+          await syncNow();
+        } catch (e) {
+          debugPrint('Failed to sync: $e');
+        }
+      }
+
+      // Step 4: Load dashboard profile data
+      _loadingDataMessage = 'Loading profile data...';
+      notifyListeners();
+      try {
+        await fetchUserProfile();
+      } catch (e) {
+        debugPrint('Failed to load user profile: $e');
+      }
+
+      // Try to get account edit data
+      try {
+        await fetchAccountEditData();
+      } catch (e) {
+        debugPrint('Failed to load account edit data: $e');
+      }
+
+      // Try to get about this account
+      try {
+        await fetchUserAboutThisAccount();
+      } catch (e) {
+        debugPrint('Failed to load about this account: $e');
+      }
+
+    } catch (e) {
+      debugPrint('Error loading all data: $e');
+    } finally {
+      _isLoadingData = false;
+      _loadingDataMessage = null;
       notifyListeners();
     }
   }
@@ -719,6 +819,9 @@ class AppController extends ChangeNotifier {
       }
 
       notifyListeners();
+
+      // Start loading data for the new account
+      await loadAllData();
     } catch (error) {
       _authError = _normalizeError(error);
       notifyListeners();
@@ -784,6 +887,9 @@ class AppController extends ChangeNotifier {
     _accounts = await _sessionStorage.readAccounts();
 
     notifyListeners();
+
+    // Start loading data for the new account
+    await loadAllData();
   }
 
   /// Cancel adding account and restore previous session
