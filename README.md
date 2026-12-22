@@ -1,29 +1,35 @@
-# Follower Reports
+<p align="center">
+  <img src=".github/assets/banner.svg" alt="Follower Reports: compare followers and following on your device" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter">
+  <img src="https://img.shields.io/badge/Backend-none-DB2777?style=flat-square" alt="Backend none">
+  <img src="https://img.shields.io/badge/Status-proof_of_concept-6B7280?style=flat-square" alt="Status proof of concept">
+</p>
+
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=flutter,dart" alt="Built with flutter, dart">
+</p>
+
+> [!WARNING]
+> This proof of concept uses undocumented Instagram endpoints. They can break at any time, trigger rate limits or go
+> against Instagram's terms. Read the [limitation](#%EF%B8%8F-important-limitation) before using it.
 
 Follower Reports is a mobile-only Flutter proof of concept for comparing Instagram Followers and Following locally on the device.
 
 It does **not** use any backend, server, cloud database, scheduled worker, web dashboard, analytics pipeline, or remote notification service.
 
-## Mobile-only flow
+## 📱 Mobile-only flow
 
 Everything runs on the phone:
 
-```text
-Mobile app
-    ↓
-Instagram login WebView
-    ↓
-Instagram session cookies
-    ↓
-Secure local session storage
-    ↓
-Instagram private web API requests
-    ↓
-Local follower/following snapshots
-    ↓
-Local relationship calculations
-    ↓
-Mobile dashboard and relationship lists
+```mermaid
+flowchart LR
+  A["Instagram login<br/>in a WebView"] --> B["Session cookies<br/>secure storage"]
+  B --> C["Fetch followers<br/>and following"]
+  C --> D["Local snapshot"]
+  D --> E["Mutual, fans,<br/>not following back"]
 ```
 
 The app opens Instagram’s real web login page inside a WebView:
@@ -32,7 +38,7 @@ The app opens Instagram’s real web login page inside a WebView:
 
 The user enters credentials directly on Instagram’s page. The app does not provide a custom username/password form.
 
-## Secure vs non-secure local storage
+## 🔐 Secure vs non-secure local storage
 
 ### Stored securely
 
@@ -58,7 +64,7 @@ This includes:
 - snapshot creation time
 - locally calculated relationship categories
 
-## Instagram client behavior
+## 🌐 Instagram client behavior
 
 All Instagram HTTP logic is isolated in `InstagramClient`.
 
@@ -74,7 +80,7 @@ It is responsible for:
 - handling expired sessions, rate limits, malformed payloads, and schema changes
 - updating stored cookies when response headers provide replacements
 
-## Pagination
+## 📄 Pagination
 
 The app does **not** assume page numbers by adding 12 manually.
 
@@ -91,7 +97,7 @@ Sync stops when:
 
 If pagination fails partway through, the app keeps the previous valid local snapshot instead of overwriting it with partial data.
 
-## Local relationship calculations
+## 🧮 Local relationship calculations
 
 After Followers and Following are fetched, the app calculates locally:
 
@@ -109,7 +115,7 @@ Definitions:
 
 Comparisons use Instagram user IDs, not usernames.
 
-## Testing with mocked data
+## ✅ Testing with mocked data
 
 The automated test suite uses mocked or fake local/test responses only.
 
@@ -134,7 +140,7 @@ flutter analyze
 flutter test
 ```
 
-## Known WebView and cookie limitations
+## 🍪 Known WebView and cookie limitations
 
 ### iOS
 
@@ -148,7 +154,7 @@ flutter test
 - Account challenge screens and multi-step verification can interrupt the login flow before the session becomes reusable.
 - Different Android System WebView versions may behave differently when cookies are updated during navigation.
 
-## Security notes
+## 🛡️ Security notes
 
 The app intentionally avoids logging raw sensitive values.
 
@@ -161,7 +167,7 @@ It redacts:
 - `X-Web-Session-ID`
 - passwords
 
-## Important limitation
+## ⚠️ Important limitation
 
 This proof of concept uses **undocumented Instagram private web endpoints**. Those endpoints may:
 
