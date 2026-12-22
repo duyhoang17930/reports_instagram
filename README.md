@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="#preview">Screens</a> ·
   <a href="#features">Features</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="docs/implementation-notes.md">Implementation notes</a>
@@ -26,6 +27,27 @@ on-device relationship calculations, with no app backend.
 > This project uses undocumented Instagram web endpoints. They can change without
 > notice, trigger challenges or rate limits, and may conflict with platform terms.
 > See the [API limitations](docs/implementation-notes.md#api-limitations).
+
+<a id="preview"></a>
+
+## 📊 Explore a follower report
+
+A sample account shows how the same two lists produce different reports. All names and counts are fictional.
+
+<table>
+  <tr>
+    <td align="center" width="25%"><a href=".github/assets/dashboard.png"><img src=".github/assets/dashboard.png" alt="Overview" width="212"></a></td>
+    <td align="center" width="25%"><a href=".github/assets/people.png"><img src=".github/assets/people.png" alt="Followers" width="212"></a></td>
+    <td align="center" width="25%"><a href=".github/assets/compare.png"><img src=".github/assets/compare.png" alt="Not following back" width="212"></a></td>
+    <td align="center" width="25%"><a href=".github/assets/settings.png"><img src=".github/assets/settings.png" alt="History controls" width="212"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Overview</b></sub></td>
+    <td align="center"><sub><b>Followers</b></sub></td>
+    <td align="center"><sub><b>Not following back</b></sub></td>
+    <td align="center"><sub><b>History controls</b></sub></td>
+  </tr>
+</table>
 
 <a id="features"></a>
 
